@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="80" y1="38" x2="879" y2="626" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#171F37"/>
+      <stop offset="1" stop-color="#322B4A"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="0" cy="0" r="1" gradientTransform="matrix(265 0 0 236 490 310)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B892F5" stop-opacity=".27"/>
+      <stop offset="1" stop-color="#B892F5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core" x1="365" y1="205" x2="589" y2="434" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E3D8FF"/>
+      <stop offset="1" stop-color="#9B83D1"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h960v640H0z"/>
+  <path fill="url(#aura)" d="M0 0h960v640H0z"/>
+  <g stroke="#CFC5EA" stroke-opacity=".22">
+    <path d="m188 228 146-81 144 81v166l-144 83-146-83z"/>
+    <path d="m482 146 146 82v166l-146 83-148-83"/>
+    <path d="m334 147 148 83 146-82"/>
+    <path d="m334 313 148 81 146-81"/>
+    <path d="M188 228h146v166H188zM482 230h146v164H482z"/>
+  </g>
+  <g stroke="#C4A5FF" stroke-width="2">
+    <path d="m187 228 102-57m41-24v72m0 94-102 59m102-59 102 59m50-165 102-61m44 80v80m-146 83v81"/>
+    <path d="m628 228 75-44m-75 127 125 71m-269 0 102 59"/>
+  </g>
+  <g fill="#E5DAFF" stroke="#C1A5FF" stroke-width="3">
+    <circle cx="188" cy="228" r="9"/><circle cx="334" cy="147" r="9"/><circle cx="482" cy="230" r="9"/>
+    <circle cx="628" cy="228" r="9"/><circle cx="334" cy="394" r="9"/><circle cx="482" cy="394" r="9"/>
+    <circle cx="774" cy="184" r="9"/><circle cx="753" cy="426" r="9"/>
+  </g>
+  <path d="m420 278 62-35 62 35v72l-62 36-62-36z" fill="#443C5F" stroke="url(#core)" stroke-width="3"/>
+  <path d="m457 316 19 18 42-49" stroke="#E8DDFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="72" y="72" width="170" height="42" rx="21" fill="#E6D9FF" fill-opacity=".08" stroke="#D3C3F2" stroke-opacity=".2"/>
+  <circle cx="97" cy="93" r="5" fill="#C5A3FF"/>
+  <text x="114" y="99" fill="#E6DDF7" font-family="Arial,sans-serif" font-size="15" font-weight="600" letter-spacing="2">GRADLE AI</text>
+  <text x="72" y="559" fill="#C7BEDB" font-family="Arial,sans-serif" font-size="13" letter-spacing="3">AUTOMATION SYSTEM</text>
+</svg>

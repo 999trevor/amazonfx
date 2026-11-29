@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="79" y1="46" x2="818" y2="609" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#102B27"/>
+      <stop offset="1" stop-color="#203E35"/>
+    </linearGradient>
+    <linearGradient id="line" x1="171" y1="471" x2="778" y2="222" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#75D7B5"/>
+      <stop offset="1" stop-color="#D2F2CB"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(380 0 0 290 484 331)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#69C9A6" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#69C9A6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h960v640H0z"/>
+  <path fill="url(#glow)" d="M0 0h960v640H0z"/>
+  <g stroke="#C1E8D5" stroke-opacity=".09">
+    <path d="M72 126h816M72 214h816M72 302h816M72 390h816M72 478h816"/>
+    <path d="M160 72v496M288 72v496M416 72v496M544 72v496M672 72v496M800 72v496"/>
+  </g>
+  <g stroke="#83DAB8" stroke-opacity=".56">
+    <path d="M223 365v93m-18-71h36v43h-36z"/>
+    <path d="M310 300v112m-18-79h36v42h-36z"/>
+    <path d="M397 342v103m-18-75h36v48h-36z"/>
+    <path d="M484 224v140m-18-105h36v58h-36z"/>
+    <path d="M571 257v115m-18-78h36v43h-36z"/>
+    <path d="M658 170v121m-18-89h36v44h-36z"/>
+    <path d="M745 135v111m-18-79h36v39h-36z"/>
+  </g>
+  <path d="m138 454 104-55 87-42 85 23 91-120 90 19 89-92 112-50" stroke="url(#line)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#D6F4DD">
+    <circle cx="242" cy="399" r="6"/><circle cx="414" cy="380" r="6"/><circle cx="505" cy="260" r="6"/><circle cx="685" cy="279" r="6"/><circle cx="774" cy="187" r="6"/>
+  </g>
+  <rect x="72" y="72" width="194" height="42" rx="21" fill="#D3F2DE" fill-opacity=".08" stroke="#C3E8D5" stroke-opacity=".2"/>
+  <circle cx="97" cy="93" r="5" fill="#8BE0B7"/>
+  <text x="114" y="99" fill="#D5EBDF" font-family="Arial,sans-serif" font-size="15" font-weight="600" letter-spacing="2">EMA SCALPER</text>
+  <text x="72" y="559" fill="#BBD5C7" font-family="Arial,sans-serif" font-size="13" letter-spacing="3">SYSTEMATIC TRADING TOOL</text>
+</svg>

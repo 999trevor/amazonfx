@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" fill="none">
+  <defs>
+    <linearGradient id="background" x1="50" y1="45" x2="914" y2="570" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#192B3D"/>
+      <stop offset="1" stop-color="#121D2B"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="226" y1="102" x2="724" y2="454" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#243B4C"/>
+      <stop offset="1" stop-color="#162A36"/>
+    </linearGradient>
+    <linearGradient id="chart" x1="300" y1="339" x2="695" y2="201" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#64D1B3"/>
+      <stop offset="1" stop-color="#D4EAA4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(378 0 0 264 488 289)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#79C8BB" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#79C8BB" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#background)" d="M0 0h960v600H0z"/>
+  <path fill="url(#glow)" d="M0 0h960v600H0z"/>
+  <g stroke="#D4E7EB" stroke-opacity=".08">
+    <path d="M45 115h870M45 203h870M45 291h870M45 379h870M45 467h870"/>
+    <path d="M136 54v492M264 54v492M696 54v492M824 54v492"/>
+  </g>
+  <rect x="137" y="84" width="686" height="389" rx="19" fill="#08131E" fill-opacity=".45"/>
+  <rect x="150" y="70" width="660" height="384" rx="16" fill="#D5DFE3"/>
+  <rect x="160" y="80" width="640" height="364" rx="10" fill="url(#screen)"/>
+  <path d="M160 112h640" stroke="#D4E7EB" stroke-opacity=".13"/>
+  <circle cx="179" cy="96" r="4" fill="#F07D75"/>
+  <circle cx="193" cy="96" r="4" fill="#EAC76F"/>
+  <circle cx="207" cy="96" r="4" fill="#7ED39B"/>
+  <text x="232" y="100" fill="#C5D8DB" font-family="Arial,sans-serif" font-size="10" font-weight="600" letter-spacing="1.5">AMAZONFX · DESKTOP TERMINAL</text>
+  <rect x="177" y="129" width="137" height="294" rx="7" fill="#10232F" stroke="#D5E7E8" stroke-opacity=".1"/>
+  <text x="194" y="156" fill="#A9C3C7" font-family="Arial,sans-serif" font-size="10" font-weight="600" letter-spacing="1">WATCHLIST</text>
+  <text x="194" y="189" fill="#E1ECEB" font-family="Arial,sans-serif" font-size="12" font-weight="600">EUR/USD</text>
+  <text x="194" y="207" fill="#81D6AA" font-family="Arial,sans-serif" font-size="10">1.08426  +0.42%</text>
+  <path d="M194 222h102" stroke="#D4E7EB" stroke-opacity=".1"/>
+  <text x="194" y="248" fill="#E1ECEB" font-family="Arial,sans-serif" font-size="12" font-weight="600">GBP/USD</text>
+  <text x="194" y="266" fill="#81D6AA" font-family="Arial,sans-serif" font-size="10">1.27190  +0.18%</text>
+  <path d="M194 281h102" stroke="#D4E7EB" stroke-opacity=".1"/>
+  <text x="194" y="307" fill="#E1ECEB" font-family="Arial,sans-serif" font-size="12" font-weight="600">USD/JPY</text>
+  <text x="194" y="325" fill="#E9A49A" font-family="Arial,sans-serif" font-size="10">156.380  -0.07%</text>
+  <rect x="330" y="129" width="453" height="207" rx="7" fill="#142A36" stroke="#D5E7E8" stroke-opacity=".1"/>
+  <text x="348" y="153" fill="#DCE8E7" font-family="Arial,sans-serif" font-size="11" font-weight="600">EUR/USD · 1H</text>
+  <text x="694" y="153" fill="#82D7AA" font-family="Arial,sans-serif" font-size="10">LIVE MARKET</text>
+  <path d="M348 185h417M348 224h417M348 263h417M348 302h417" stroke="#D5E7E8" stroke-opacity=".08"/>
+  <path d="M403 170v144m65-123v134m65-115v120m65-149v144m65-122v129m65-165v147" stroke="#7BC8A5" stroke-opacity=".63" stroke-width="3" stroke-linecap="round"/>
+  <path d="M386 284 430 260l43 10 45-52 47 17 42-39 49 12 51-45 44 14" stroke="url(#chart)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="751" cy="177" r="4.5" fill="#D4EAA4"/>
+  <rect x="330" y="349" width="218" height="74" rx="7" fill="#142A36" stroke="#D5E7E8" stroke-opacity=".1"/>
+  <text x="347" y="371" fill="#9EB9BF" font-family="Arial,sans-serif" font-size="9" font-weight="600" letter-spacing="1">AUTOMATION STATUS</text>
+  <circle cx="353" cy="397" r="5" fill="#81D6AA"/>
+  <text x="366" y="401" fill="#DBE9E5" font-family="Arial,sans-serif" font-size="11">System ready</text>
+  <rect x="559" y="349" width="224" height="74" rx="7" fill="#142A36" stroke="#D5E7E8" stroke-opacity=".1"/>
+  <text x="576" y="371" fill="#9EB9BF" font-family="Arial,sans-serif" font-size="9" font-weight="600" letter-spacing="1">ACCOUNT BALANCE</text>
+  <text x="576" y="404" fill="#E7EFE9" font-family="Arial,sans-serif" font-size="20" font-weight="700">$12,480.00</text>
+  <path d="M480 454v37m-83 0h166" stroke="#BBC9CE" stroke-width="9" stroke-linecap="round"/>
+  <path d="M397 492h166" stroke="#D5DFE3" stroke-width="5" stroke-linecap="round"/>
+  <rect x="67" y="76" width="176" height="41" rx="20.5" fill="#E1EBF0" fill-opacity=".08" stroke="#D8E7EB" stroke-opacity=".2"/>
+  <circle cx="90" cy="96" r="5" fill="#83D9B3"/>
+  <text x="107" y="101" fill="#DCE8E9" font-family="Arial,sans-serif" font-size="13" font-weight="600" letter-spacing="1.7">PC WORKSTATION</text>
+  <text x="68" y="542" fill="#A9C0C7" font-family="Arial,sans-serif" font-size="12" letter-spacing="2">A CLEAR VIEW OF YOUR TRADING SETUP</text>
+  <rect x="703" y="488" width="174" height="60" rx="12" fill="#E1EFF0" fill-opacity=".07" stroke="#D8E7EB" stroke-opacity=".14"/>
+  <path d="m725 521 20-14 17 9 24-19 18 12 25-13 25 9" stroke="#8ADBB7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

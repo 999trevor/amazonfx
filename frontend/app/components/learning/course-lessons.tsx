@@ -1,0 +1,505 @@
+import { useState, useEffect } from "react";
+import { API_URL } from "../../lib/api";
+
+interface Lesson {
+  id: number;
+  title: string;
+  content: string;
+  position: number;
+  estimated_minutes: number;
+}
+
+interface Course {
+  id: number;
+  title: string;
+  description: string;
+  level: string;
+  estimated_minutes: number;
+  price: number;
+  is_free: boolean;
+}
+
+export function CourseLessons({ courseId: initialCourseId }: { courseId?: string }) {
+  const [courseId] = useState(initialCourseId);
+  
+  const [course, setCourse] = useState<Course | null>(null);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [selectedLesson, setSelectedLesson] = useState<Lesson | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [completed, setCompleted] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const [completionError, setCompletionError] = useState("");
+
+  useEffect(() => {
+    if (!courseId) {
+      // Redirect to learning if no courseId
+      if (typeof window !== "undefined") {
+        window.location.href = "/learning";
+      }
+      return;
+    }
+    fetchCourse();
+  }, [courseId]);
+
+  const fetchCourse = async () => {
+    try {
+      const url = `${API_URL}/api/courses/${courseId}/lessons`;
+      const response = await fetch(url, {
+        credentials: "include",
+      });
+
+      if (response.ok) {
+        const data = await response.json() as { course: Course; lessons?: Lesson[]; completed?: boolean };
+        setCourse(data.course);
+        setLessons(data.lessons || []);
+        setCompleted(Boolean(data.completed));
+        if (data.lessons && data.lessons.length > 0) {
+          setSelectedLesson(data.lessons[0]);
+        }
+      } else {
+        const errorData = await response.json().catch(() => ({})) as { error?: string };
+        setError(errorData.error ?? "Could not load this course.");
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not reach the AmazonFX API.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const markCourseComplete = async () => {
+    if (!courseId || completing || completed) return;
+    setCompleting(true);
+    setCompletionError("");
+    try {
+      const response = await fetch(`${API_URL}/api/courses/${courseId}/complete`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not mark this course complete.");
+      setCompleted(true);
+    } catch (completionRequestError) {
+      setCompletionError(completionRequestError instanceof Error ? completionRequestError.message : "Could not mark this course complete.");
+    } finally {
+      setCompleting(false);
+    }
+  };
+
+  const getLevelColor = (level: string) => {
+    const colors: Record<string, string> = {
+      beginner: "#4CAF50",
+      intermediate: "#2196F3",
+      advanced: "#FF9800",
+      professional: "#9C27B0"
+    };
+    return colors[level.toLowerCase()] || "#d4a574";
+  };
+
+  const getLevelIcon = (level: string) => {
+    const icons: Record<string, string> = {
+      beginner: "🌱",
+      intermediate: "📊",
+      advanced: "🚀",
+      professional: "💎"
+    };
+    return icons[level.toLowerCase()] || "📚";
+  };
+
+  if (loading) {
+    return (
+      <div style={{
+        padding: "40px",
+        background: "#000",
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center"
+      }}>
+        <div style={{ color: "#d4a574", fontSize: "18px" }}>Loading course...</div>
+      </div>
+    );
+  }
+
+  if (!course) {
+    return (
+      <div style={{
+        padding: "40px",
+        background: "#000",
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center"
+      }}>
+        <div style={{ color: "#ff3b30", fontSize: "18px" }}>
+          {error || "Course not found"}
+          <p><a href="/dashboard?tab=My Learning">Back to My Learning</a></p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: "40px", background: "#000", minHeight: "100vh" }}>
+      <div style={{ maxWidth: "1400px", margin: "0 auto" }}>
+        {/* Header with Back Button */}
+        <button
+          onClick={() => {
+            if (typeof window !== "undefined") {
+              window.location.href = "/learning";
+            }
+          }}
+          style={{
+            padding: "8px 16px",
+            background: "transparent",
+            border: "2px solid #d4a574",
+            borderRadius: "6px",
+            color: "#d4a574",
+            fontSize: "13px",
+            fontWeight: "700",
+            cursor: "pointer",
+            marginBottom: "24px",
+            transition: "all 0.3s"
+          }}
+        >
+          ← BACK TO MY LEARNING
+        </button>
+
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 3fr",
+          gap: "32px"
+        }}>
+          {/* Left Sidebar - Lessons List */}
+          <div>
+            {/* Course Info Card */}
+            <div style={{
+              background: "#0a0a0a",
+              border: "2px solid #d4a574",
+              borderRadius: "12px",
+              padding: "20px",
+              marginBottom: "24px"
+            }}>
+              <div style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "6px 12px",
+                background: "#24533d",
+                borderRadius: "20px",
+                marginBottom: "12px",
+                fontSize: "11px",
+                fontWeight: "800",
+                color: "#fff"
+              }}>
+                <span>{getLevelIcon(course.level)}</span>
+                {course.level.toUpperCase()}
+              </div>
+
+              <h2 style={{
+                fontSize: "18px",
+                fontWeight: "900",
+                color: "#fff",
+                margin: "0 0 12px",
+                lineHeight: "1.2"
+              }}>
+                {course.title}
+              </h2>
+
+              <p style={{
+                fontSize: "13px",
+                color: "#999",
+                margin: "0 0 16px",
+                lineHeight: "1.4"
+              }}>
+                {course.description}
+              </p>
+
+              <div style={{
+                display: "flex",
+                gap: "16px",
+                paddingTop: "16px",
+                borderTop: "1px solid #222"
+              }}>
+                <div>
+                  <div style={{ fontSize: "11px", color: "#666" }}>LESSONS</div>
+                  <div style={{ fontSize: "16px", fontWeight: "900", color: "#d4a574" }}>
+                    {lessons.length}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "11px", color: "#666" }}>DURATION</div>
+                  <div style={{ fontSize: "16px", fontWeight: "900", color: "#d4a574" }}>
+                    {Math.floor(course.estimated_minutes / 60)}h
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Lessons List */}
+            <div style={{
+              background: "#0a0a0a",
+              border: "2px solid #222",
+              borderRadius: "12px",
+              overflow: "hidden"
+            }}>
+              <div style={{
+                padding: "16px",
+                borderBottom: "1px solid #222",
+                fontSize: "14px",
+                fontWeight: "800",
+                color: "#d4a574"
+              }}>
+                LESSONS ({lessons.length})
+              </div>
+
+              <div style={{ maxHeight: "600px", overflowY: "auto" }}>
+                {lessons.map((lesson, idx) => (
+                  <button
+                    key={lesson.id}
+                    onClick={() => setSelectedLesson(lesson)}
+                    style={{
+                      width: "100%",
+                      padding: "16px",
+                      background: selectedLesson?.id === lesson.id ? "rgba(212, 165, 116, 0.1)" : "transparent",
+                      border: "none",
+                      borderBottom: "1px solid #222",
+                      borderLeft: selectedLesson?.id === lesson.id ? "3px solid #d4a574" : "3px solid transparent",
+                      color: "#fff",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      transition: "all 0.3s"
+                    }}
+                    onMouseEnter={(e) => {
+                      if (selectedLesson?.id !== lesson.id) {
+                        e.currentTarget.style.background = "rgba(212, 165, 116, 0.05)";
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (selectedLesson?.id !== lesson.id) {
+                        e.currentTarget.style.background = "transparent";
+                      }
+                    }}
+                  >
+                    <div style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "12px"
+                    }}>
+                      <div style={{
+                        width: "32px",
+                        height: "32px",
+                        background: selectedLesson?.id === lesson.id ? "#d4a574" : "#222",
+                        borderRadius: "6px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: "800",
+                        color: selectedLesson?.id === lesson.id ? "#000" : "#999",
+                        fontSize: "12px"
+                      }}>
+                        {idx + 1}
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{
+                          fontSize: "13px",
+                          fontWeight: "700",
+                          marginBottom: "4px"
+                        }}>
+                          {lesson.title}
+                        </div>
+                        <div style={{
+                          fontSize: "11px",
+                          color: "#999"
+                        }}>
+                          {lesson.estimated_minutes} min
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Content - Lesson View */}
+          <div>
+            {selectedLesson ? (
+              <div style={{
+                background: "#0a0a0a",
+                border: "2px solid #222",
+                borderRadius: "12px",
+                padding: "32px"
+              }}>
+                {/* Lesson Header */}
+                <div style={{ marginBottom: "24px", paddingBottom: "24px", borderBottom: "1px solid #222" }}>
+                  <div style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "6px 12px",
+                    background: "rgba(212, 165, 116, 0.1)",
+                    border: "1px solid #d4a574",
+                    borderRadius: "20px",
+                    marginBottom: "12px",
+                    fontSize: "11px",
+                    fontWeight: "800",
+                    color: "#d4a574",
+                    letterSpacing: "0.5px"
+                  }}>
+                    📖 LESSON CONTENT
+                  </div>
+
+                  <h1 style={{
+                    fontSize: "32px",
+                    fontWeight: "900",
+                    color: "#fff",
+                    margin: "0 0 12px",
+                    lineHeight: "1.2"
+                  }}>
+                    {selectedLesson.title}
+                  </h1>
+
+                  <div style={{
+                    display: "flex",
+                    gap: "20px",
+                    fontSize: "14px",
+                    color: "#999"
+                  }}>
+                    <div>⏱️ {selectedLesson.estimated_minutes} minutes</div>
+                    <div>📌 Lesson {selectedLesson.position + 1}</div>
+                  </div>
+                </div>
+
+                {/* Lesson Content */}
+                <div style={{
+                  color: "#ccc",
+                  fontSize: "16px",
+                  lineHeight: "1.8",
+                  marginBottom: "32px",
+                  whiteSpace: "pre-wrap",
+                  wordWrap: "break-word"
+                }}>
+                  {selectedLesson.content}
+                </div>
+
+                {/* Navigation Buttons */}
+                <div style={{
+                  display: "flex",
+                  gap: "16px",
+                  paddingTop: "24px",
+                  borderTop: "1px solid #222"
+                }}>
+                  <button
+                    onClick={() => {
+                      const idx = lessons.findIndex(l => l.id === selectedLesson.id);
+                      if (idx > 0) {
+                        setSelectedLesson(lessons[idx - 1]);
+                      }
+                    }}
+                    disabled={lessons.findIndex(l => l.id === selectedLesson.id) === 0}
+                    style={{
+                      flex: 1,
+                      padding: "14px",
+                      background: lessons.findIndex(l => l.id === selectedLesson.id) === 0 ? "#222" : "transparent",
+                      border: "2px solid #d4a574",
+                      borderRadius: "8px",
+                      color: lessons.findIndex(l => l.id === selectedLesson.id) === 0 ? "#666" : "#d4a574",
+                      fontSize: "14px",
+                      fontWeight: "800",
+                      cursor: lessons.findIndex(l => l.id === selectedLesson.id) === 0 ? "not-allowed" : "pointer",
+                      transition: "all 0.3s"
+                    }}
+                  >
+                    ← PREVIOUS LESSON
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const idx = lessons.findIndex(l => l.id === selectedLesson.id);
+                      if (idx < lessons.length - 1) {
+                        setSelectedLesson(lessons[idx + 1]);
+                      }
+                    }}
+                    disabled={lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1}
+                    style={{
+                      flex: 1,
+                      padding: "14px",
+                      background: lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1
+                        ? "#222"
+                        : "linear-gradient(135deg, #d4a574 0%, #c89d5d 100%)",
+                      border: lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1
+                        ? "2px solid #666"
+                        : "none",
+                      borderRadius: "8px",
+                      color: lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1 ? "#666" : "#000",
+                      fontSize: "14px",
+                      fontWeight: "800",
+                      cursor: lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1 ? "not-allowed" : "pointer",
+                      transition: "all 0.3s"
+                    }}
+                  >
+                    NEXT LESSON →
+                  </button>
+                </div>
+
+                {/* Course completion */}
+                {lessons.findIndex(l => l.id === selectedLesson.id) === lessons.length - 1 && (
+                  <div style={{
+                    marginTop: "32px",
+                    padding: "20px",
+                    background: "rgba(76, 175, 80, 0.1)",
+                    border: "2px solid #4CAF50",
+                    borderRadius: "8px",
+                    color: "#4CAF50",
+                    textAlign: "center",
+                    fontWeight: "700"
+                  }}>
+                    {completed ? (
+                      "✅ Course completed. You can revisit these lessons any time."
+                    ) : (
+                      <>
+                        <div>✅ You’ve reached the last lesson.</div>
+                        <button
+                          type="button"
+                          onClick={() => void markCourseComplete()}
+                          disabled={completing}
+                          style={{
+                            background: "linear-gradient(135deg, #d4a574 0%, #c89d5d 100%)",
+                            border: 0,
+                            borderRadius: "7px",
+                            color: "#000",
+                            cursor: completing ? "wait" : "pointer",
+                            fontWeight: 800,
+                            marginTop: "12px",
+                            padding: "10px 15px",
+                          }}
+                        >
+                          {completing ? "Saving…" : "Mark course complete"}
+                        </button>
+                      </>
+                    )}
+                    {completionError && <p role="alert">{completionError}</p>}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{
+                padding: "60px",
+                background: "#0a0a0a",
+                border: "2px solid #222",
+                borderRadius: "12px",
+                textAlign: "center",
+                color: "#999"
+              }}>
+                <div style={{ fontSize: "24px", marginBottom: "12px" }}>📖</div>
+                <div>Select a lesson to start learning</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
