@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Route } from "./+types/admin";
 import { useNavigate } from "react-router";
 import { API_URL } from "../lib/api";
-import { performLogout } from "../lib/auth-utils";
+import { getAuthHeaders, performLogout } from "../lib/auth-utils";
 import { AuthGuard } from "../components/auth/auth-guard";
 import { CommunityManagement } from "../components/admin/community-management";
 import { AdvancedClassManagement } from "../components/admin/advanced-class-management";
@@ -168,13 +168,19 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
     setRefreshing(true);
     const failedRequests: string[] = [];
     try {
-      const statsRes = await fetch(`${API_URL}/api/admin-dashboard/overview`, { credentials: "include" });
+      const statsRes = await fetch(`${API_URL}/api/admin-dashboard/overview`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       if (statsRes.ok) {
         const data = await statsRes.json() as AdminStats;
         setStats(data);
       } else failedRequests.push("overview metrics");
 
-      const studentsRes = await fetch(`${API_URL}/api/admin-students?page=1&limit=100`, { credentials: "include" });
+      const studentsRes = await fetch(`${API_URL}/api/admin-students?page=1&limit=100`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       if (studentsRes.ok) {
         const data = await studentsRes.json() as {
           students?: Array<Omit<Student, "last_login" | "enrollment_count"> & {
@@ -192,7 +198,10 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
         setStudentPages(data.pagination?.pages ?? 1);
       } else failedRequests.push("users");
 
-      const coursesRes = await fetch(`${API_URL}/api/admin/courses`, { credentials: "include" });
+      const coursesRes = await fetch(`${API_URL}/api/admin/courses`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       if (coursesRes.ok) {
         const data = await coursesRes.json() as {
           courses?: Array<Omit<Course, "enrollment_count" | "price"> & {
@@ -208,7 +217,10 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
         setCourses(availableCourses);
       } else failedRequests.push("courses");
 
-      const activityRes = await fetch(`${API_URL}/api/admin-dashboard/recent-activity`, { credentials: "include" });
+      const activityRes = await fetch(`${API_URL}/api/admin-dashboard/recent-activity`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       if (activityRes.ok) {
         const data = await activityRes.json() as { enrollments?: Activity[] };
         setActivities(data.enrollments || []);
@@ -230,7 +242,10 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
     setLoadingMoreStudents(true);
     try {
       const nextPage = studentPage + 1;
-      const response = await fetch(`${API_URL}/api/admin-students?page=${nextPage}&limit=100`, { credentials: "include" });
+      const response = await fetch(`${API_URL}/api/admin-students?page=${nextPage}&limit=100`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       const data = await response.json() as {
         students?: Array<Omit<Student, "last_login" | "enrollment_count"> & {
           last_login_at?: string | null;
@@ -268,7 +283,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
     try {
       const response = await fetch(`${API_URL}/api/admin-students/${userId}/role`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({ role: newRole }),
       });
@@ -287,7 +302,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
     try {
       const response = await fetch(`${API_URL}/api/admin-students/${userId}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({ status: newStatus }),
       });
@@ -304,7 +319,10 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
 
   async function viewUserDetails(userId: number) {
     try {
-      const response = await fetch(`${API_URL}/api/admin-students/${userId}`, { credentials: "include" });
+      const response = await fetch(`${API_URL}/api/admin-students/${userId}`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       const data = await response.json() as {
         user?: Omit<Student, "last_login" | "enrollment_count"> & { last_login_at?: string | null };
         enrollments?: unknown[];
@@ -331,6 +349,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
       const response = await fetch(`${API_URL}/api/admin/users/${userId}`, {
         method: "DELETE",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
       if (response.ok) {
         await loadData();
