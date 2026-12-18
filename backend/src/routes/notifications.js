@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../db.js";
 import { requireUser } from "../auth.js";
+import { parseLimitOffset } from "../utils/pagination.js";
 
 const router = Router();
 const preferenceSchema = z.object({
@@ -25,13 +26,10 @@ const preferenceSchema = z.object({
 // GET /api/notifications - Get user notifications
 router.get("/", requireUser, async (req, res, next) => {
   try {
-    const { limit = 20, offset = 0, unread_only = false } = req.query;
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 20, maxLimit: 100 });
+    const unreadOnly = req.query.unread_only ?? false;
     const userId = req.user.id;
-    const parsedLimit = Number(limit);
-    const parsedOffset = Number(offset);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100
-      || !Number.isInteger(parsedOffset) || parsedOffset < 0
-      || !["true", "false", true, false].includes(unread_only)) {
+    if ("error" in pagination || !["true", "false", true, false].includes(unreadOnly)) {
       res.status(400).json({ error: "Notification pagination or filter is invalid." });
       return;
     }
@@ -39,7 +37,7 @@ router.get("/", requireUser, async (req, res, next) => {
     let whereClause = "n.user_id = ?";
     const params = [userId];
 
-    if (unread_only === "true" || unread_only === true) {
+    if (unreadOnly === "true" || unreadOnly === true) {
       whereClause += " AND n.is_read = FALSE";
     }
 
@@ -62,8 +60,8 @@ router.get("/", requireUser, async (req, res, next) => {
        LEFT JOIN users u ON n.actor_id = u.id
        WHERE ${whereClause}
        ORDER BY n.created_at DESC
-       LIMIT ? OFFSET ?`,
-      [...params, parsedLimit, parsedOffset]
+       LIMIT ${pagination.limit} OFFSET ${pagination.offset}`,
+      params
     );
 
     const [[countResult]] = await pool.execute(
@@ -74,8 +72,8 @@ router.get("/", requireUser, async (req, res, next) => {
     res.json({
       notifications,
       total: countResult.count,
-      limit: parsedLimit,
-      offset: parsedOffset
+      limit: pagination.limit,
+      offset: pagination.offset
     });
   } catch (error) {
     next(error);
@@ -303,7 +301,11 @@ router.get("/history/:type", requireUser, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const { type } = req.params;
-    const { limit = 10 } = req.query;
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 10, maxLimit: 100 });
+    if ("error" in pagination) {
+      res.status(400).json({ error: pagination.error });
+      return;
+    }
 
     const [notifications] = await pool.execute(
       `SELECT 
@@ -322,8 +324,8 @@ router.get("/history/:type", requireUser, async (req, res, next) => {
        LEFT JOIN users u ON n.actor_id = u.id
        WHERE n.user_id = ? AND n.type = ?
        ORDER BY n.created_at DESC
-       LIMIT ?`,
-      [userId, type, parseInt(limit)]
+       LIMIT ${pagination.limit}`,
+      [userId, type]
     );
 
     res.json({ notifications });

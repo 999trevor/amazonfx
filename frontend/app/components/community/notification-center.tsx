@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface Notification {
   id: number;
@@ -53,7 +54,6 @@ const preferenceItems: Array<{ key: keyof Omit<NotificationPreferences, "email_d
 
 export function NotificationCenter() {
   const navigate = useNavigate();
-  const token = typeof window === "undefined" ? "" : window.localStorage.getItem("authToken") ?? "";
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [stats, setStats] = useState<NotificationStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +63,11 @@ export function NotificationCenter() {
   const [error, setError] = useState("");
 
   const sessionFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await fetch(input, { ...init, credentials: "include" });
+    const response = await fetch(input, {
+      ...init,
+      credentials: "include",
+      headers: { ...getAuthHeaders(), ...init?.headers },
+    });
     if (!response.ok) {
       const result = await response.json().catch(() => ({})) as { error?: string };
       throw new Error(result.error ?? `Request failed (${response.status}).`);
@@ -83,7 +87,6 @@ export function NotificationCenter() {
       const unreadOnly = activeFilter === "unread" ? "true" : "false";
       const response = await sessionFetch(
         `${API_URL}/api/notifications?limit=50&unread_only=${unreadOnly}`,
-        { headers: { "Authorization": `Bearer ${token}` } }
       );
       const data = await response.json();
       setNotifications(data.notifications);
@@ -94,9 +97,7 @@ export function NotificationCenter() {
 
   const fetchStats = async () => {
     try {
-      const response = await sessionFetch(`${API_URL}/api/notifications/stats`, {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
+      const response = await sessionFetch(`${API_URL}/api/notifications/stats`);
       const data = await response.json();
       setStats(data);
       setLoading(false);
@@ -108,9 +109,7 @@ export function NotificationCenter() {
 
   const fetchPreferences = async () => {
     try {
-      const response = await sessionFetch(`${API_URL}/api/notifications/preferences`, {
-        headers: { "Authorization": `Bearer ${token}` }
-      });
+      const response = await sessionFetch(`${API_URL}/api/notifications/preferences`);
       const data = await response.json();
       setPreferences(data.preferences);
     } catch (requestError) {
@@ -122,7 +121,6 @@ export function NotificationCenter() {
     try {
       await sessionFetch(`${API_URL}/api/notifications/${notificationId}/read`, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${token}` }
       });
       fetchNotifications();
       fetchStats();
@@ -135,7 +133,6 @@ export function NotificationCenter() {
     try {
       await sessionFetch(`${API_URL}/api/notifications/read-all`, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${token}` }
       });
       fetchNotifications();
       fetchStats();
