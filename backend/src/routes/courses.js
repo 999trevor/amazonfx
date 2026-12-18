@@ -12,13 +12,12 @@ router.get("/", async (req, res, next) => {
     return;
   }
   try {
-    const [courses] = await pool.execute(
+    const [courses] = await pool.query(
       `SELECT id, title, description, level, estimated_minutes, price, currency, is_free, created_at
        FROM courses
        WHERE status = 'published'
        ORDER BY created_at DESC, id DESC
-       LIMIT ? OFFSET ?`,
-      [pagination.limit + 1, pagination.offset],
+       LIMIT ${pagination.limit + 1} OFFSET ${pagination.offset}`,
     );
     const hasMore = courses.length > pagination.limit;
     res.json({

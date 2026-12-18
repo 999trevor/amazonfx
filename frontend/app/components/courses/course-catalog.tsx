@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface Course {
   id: number;
@@ -56,7 +57,10 @@ export function CourseCatalog() {
     try {
       const [coursesResponse, enrollmentResponse] = await Promise.all([
         fetch(`${API_URL}/api/courses`, { credentials: "include" }),
-        fetch(`${API_URL}/api/courses/enrolled`, { credentials: "include" }),
+        fetch(`${API_URL}/api/courses/enrolled`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        }),
       ]);
 
       const coursesData = await coursesResponse.json() as {
@@ -124,6 +128,7 @@ export function CourseCatalog() {
       try {
         const response = await fetch(`${API_URL}/api/payments/${encodeURIComponent(paymentReference)}/verify`, {
           credentials: "include",
+          headers: getAuthHeaders(),
         });
         const result = await response.json() as { payment?: { status: string; course_id: number }; error?: string };
         if (!response.ok) throw new Error(result.error ?? "Could not check payment status.");
@@ -164,7 +169,7 @@ export function CourseCatalog() {
       const response = await fetch(`${API_URL}/api/courses/${course.id}/enroll`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({}),
       });
       const result = await response.json() as { error?: string };
@@ -218,7 +223,7 @@ export function CourseCatalog() {
       const response = await fetch(`${API_URL}/api/payments/courses/${checkoutCourse.id}/checkout`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           provider: selectedProvider,
           ...(selectedProvider === "mpesa" ? { phone: mpesaPhone } : {}),
