@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 import { Icon } from "../ui/icon";
 import { MarketPanel } from "./market-panel";
 import { TrendingFeed } from "../community/trending-feed";
@@ -58,9 +59,9 @@ export function Overview({ onSelect, currentUserId, widgets }: { onSelect: (labe
     setError("");
     try {
       const [coursesResponse, tradesResponse, classesResponse] = await Promise.all([
-        fetch(`${API_URL}/api/courses/enrolled`, { credentials: "include" }),
-        fetch(`${API_URL}/api/journal`, { credentials: "include" }),
-        fetch(`${API_URL}/api/classes`, { credentials: "include" }),
+        fetch(`${API_URL}/api/courses/enrolled`, { credentials: "include", headers: getAuthHeaders() }),
+        fetch(`${API_URL}/api/journal`, { credentials: "include", headers: getAuthHeaders() }),
+        fetch(`${API_URL}/api/classes`, { credentials: "include", headers: getAuthHeaders() }),
       ]);
       const failed: string[] = [];
 

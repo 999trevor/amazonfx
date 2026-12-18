@@ -84,6 +84,11 @@ export function getAuthToken(): string | null {
   }
 }
 
+export function getAuthHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 /**
  * Store auth token
  */

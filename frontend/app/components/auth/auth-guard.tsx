@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { API_URL } from "../../lib/api";
-import { clearAuthData } from "../../lib/auth-utils";
+import { clearAuthData, getAuthHeaders } from "../../lib/auth-utils";
 import type { Account } from "../../types";
 
 interface AuthGuardProps {
@@ -36,6 +36,7 @@ export function AuthGuard({
       try {
         const meResponse = await fetch(`${API_URL}/api/auth/me`, {
           credentials: "include",
+          headers: getAuthHeaders(),
           signal: controller.signal,
         });
 
@@ -104,6 +105,7 @@ export function useAuth() {
       try {
         const response = await fetch(`${API_URL}/api/auth/me`, {
           credentials: "include",
+          headers: getAuthHeaders(),
           signal: AbortSignal.timeout(15000),
         });
 
@@ -143,6 +145,7 @@ export function useSessionValidation() {
       try {
         const response = await fetch(`${API_URL}/api/auth/check-auth`, {
           credentials: "include",
+          headers: getAuthHeaders(),
           signal: AbortSignal.timeout(15000),
         });
 

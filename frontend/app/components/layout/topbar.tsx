@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Account } from "../../types";
 import { Icon } from "../ui/icon";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 export function Topbar({
   active,
@@ -47,7 +48,10 @@ export function Topbar({
       if (requesting || document.visibilityState !== "visible") return;
       requesting = true;
       try {
-        const response = await fetch(`${API_URL}/api/notifications/unread`, { credentials: "include" });
+        const response = await fetch(`${API_URL}/api/notifications/unread`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        });
         if (!response.ok) throw new Error("Could not load notifications.");
         const data = await response.json() as { unread_count: number };
         if (active) setUnreadCount(data.unread_count);
