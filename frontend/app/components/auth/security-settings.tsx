@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
-import { performLogout } from "../../lib/auth-utils";
+import { getAuthHeaders, performLogout } from "../../lib/auth-utils";
 
 export function SecuritySettings() {
   const [enabled, setEnabled] = useState(false);
@@ -16,7 +16,10 @@ export function SecuritySettings() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_URL}/api/auth/security-status`, { credentials: "include" })
+    fetch(`${API_URL}/api/auth/security-status`, {
+      credentials: "include",
+      headers: getAuthHeaders(),
+    })
       .then(async (response) => response.json())
       .then((data: { enabled?: boolean }) => setEnabled(Boolean(data.enabled)))
       .catch(() => setError("Could not load security settings."))
@@ -27,7 +30,11 @@ export function SecuritySettings() {
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`${API_URL}/api/auth/2fa/setup`, { method: "POST", credentials: "include" });
+      const response = await fetch(`${API_URL}/api/auth/2fa/setup`, {
+        method: "POST",
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       const data = await response.json() as { secret?: string; otpauthUrl?: string; error?: string };
       if (!response.ok) throw new Error(data.error ?? "Could not start two-factor setup.");
       setSetupSecret(data.secret ?? "");
@@ -45,7 +52,7 @@ export function SecuritySettings() {
       const response = await fetch(`${API_URL}/api/auth/2fa/verify`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ code }),
       });
       const data = await response.json() as { enabled?: boolean; message?: string; error?: string };
@@ -68,7 +75,7 @@ export function SecuritySettings() {
       const response = await fetch(`${API_URL}/api/auth/2fa/disable`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ password }),
       });
       const data = await response.json() as { enabled?: boolean; message?: string; error?: string };
@@ -93,7 +100,7 @@ export function SecuritySettings() {
       const response = await fetch(`${API_URL}/api/auth/password`, {
         method: "PATCH",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = await response.json() as { message?: string; requiresSignOut?: boolean; error?: string };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface EnrolledCourse {
   id: number;
@@ -23,7 +24,10 @@ export function MyLearning() {
   const loadCourses = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch(`${API_URL}/api/courses/enrolled`, { credentials: "include" });
+      const response = await fetch(`${API_URL}/api/courses/enrolled`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
       const result = await response.json() as { enrollments?: EnrolledCourse[]; error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not load your enrolled courses.");
       setCourses(result.enrollments ?? []);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface Lesson {
   id: number;
@@ -47,6 +48,7 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
       const url = `${API_URL}/api/courses/${courseId}/lessons`;
       const response = await fetch(url, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -76,6 +78,7 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
       const response = await fetch(`${API_URL}/api/courses/${courseId}/complete`, {
         method: "POST",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not mark this course complete.");

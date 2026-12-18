@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface ClassResource {
   id: number;
@@ -54,6 +55,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources`, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       const data = await response.json() as { resources?: ClassResource[]; error?: string };
@@ -72,6 +74,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams`, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -90,6 +93,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources/${resource.id}/download`, {
         method: "POST",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (!response.ok) {
@@ -127,6 +131,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams/${livestreamId}/join`, {
         method: "POST",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 import type { Account } from "../../types";
 
 export function ProfileEditor({ account, onClose, onUpdated }: {
@@ -20,7 +21,7 @@ export function ProfileEditor({ account, onClose, onUpdated }: {
       const response = await fetch(`${API_URL}/api/auth/me`, {
         method: "PATCH",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ name, email }),
       });
       const result = await response.json() as { user?: Account; error?: string };

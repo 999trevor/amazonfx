@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 import { ClassResourcesViewer } from "./class-resources-viewer";
 
 interface Class {
@@ -50,12 +51,16 @@ export function AdvancedClasses() {
     try {
       const response = await fetch(`${API_URL}/api/classes`, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
         const data = await response.json();
         setClasses(data.classes || []);
-        const enrollmentResponse = await fetch(`${API_URL}/api/classes/user/enrolled`, { credentials: "include" });
+        const enrollmentResponse = await fetch(`${API_URL}/api/classes/user/enrolled`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        });
         const enrollmentData = await enrollmentResponse.json() as { classes?: Class[]; error?: string };
         if (!enrollmentResponse.ok) throw new Error(enrollmentData.error ?? "Could not load your class enrollments.");
         setEnrolled((enrollmentData.classes ?? []).map((classItem) => classItem.id));
@@ -139,6 +144,7 @@ export function AdvancedClasses() {
     void fetch(`${API_URL}/api/classes/${classId}${isEnrolled ? "/unenroll" : "/enroll"}`, {
       method: isEnrolled ? "DELETE" : "POST",
       credentials: "include",
+      headers: getAuthHeaders(),
     })
       .then(async (response) => {
         const result = await response.json() as { error?: string };
@@ -165,7 +171,7 @@ export function AdvancedClasses() {
       const response = await fetch(`${API_URL}/api/classes/${selectedClass.id}/rate`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ rating, feedback: ratingFeedback.trim() || undefined }),
       });
       const result = await response.json() as { error?: string; message?: string };

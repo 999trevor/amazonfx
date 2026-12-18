@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 import { Icon } from "../ui/icon";
 
 type TicketStatus = "open" | "in_progress" | "awaiting_member" | "resolved" | "closed";
@@ -56,6 +57,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...getAuthHeaders(),
       ...init?.headers,
     },
   });
