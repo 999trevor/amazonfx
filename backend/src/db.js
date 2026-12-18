@@ -190,6 +190,9 @@ export const pool = mysql.createPool({
   connectionLimit: config.database.connectionLimit,
   queueLimit: config.database.queueLimit,
   connectTimeout: 10_000,
+  ssl: process.env.NODE_ENV === "production"
+    ? { minVersion: "TLSv1.2" }
+    : undefined,
   charset: "utf8mb4",
   timezone: "Z",
 });
