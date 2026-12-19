@@ -53,13 +53,7 @@ export function AuthDialog({ onClose, onAuthenticated }: { onClose: () => void; 
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") ?? "");
     const password = String(form.get("password") ?? "");
-    
-    // Block admin credentials from regular login
-    if (email.toLowerCase() === "trovenopige@gmail.com") {
-      setError("Admin accounts must use the admin login page.");
-      return;
-    }
-    
+
     // Validate password confirmation for registration
     if (mode === "register") {
       const confirmPassword = String(form.get("confirmPassword") ?? "");

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
+import { downloadBotPackage } from "../../lib/bot-download";
 
 type PaymentState = "checking" | "pending" | "completed" | "failed" | "error";
 
@@ -10,8 +12,11 @@ export function BotPaymentReturn() {
   const [state, setState] = useState<PaymentState>("checking");
   const [message, setMessage] = useState("");
   const [retry, setRetry] = useState(0);
-  const [downloadUrl, setDownloadUrl] = useState("");
+  const [downloadSlug, setDownloadSlug] = useState("");
+  const [downloadFileName, setDownloadFileName] = useState("");
   const [downloadLabel, setDownloadLabel] = useState("Download bot");
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
 
   useEffect(() => {
     if (!/^afx-[a-f0-9]{32}$/.test(reference)) {
@@ -29,6 +34,7 @@ export function BotPaymentReturn() {
       try {
         const response = await fetch(`${API_URL}/api/bots/payments/${encodeURIComponent(reference)}/verify`, {
           credentials: "include",
+          headers: getAuthHeaders(),
         });
         const result = await response.json() as {
           payment?: {
@@ -46,7 +52,8 @@ export function BotPaymentReturn() {
           const packageType = result.payment.package_file_name?.toLowerCase().endsWith(".apk") ? "APK" : "package";
           setMessage(`Payment confirmed. Your ${result.payment.bot_name} ${packageType} is available for one month.`);
           if (result.payment.bot_slug) {
-            setDownloadUrl(`${API_URL}/api/bots/${encodeURIComponent(result.payment.bot_slug)}/download`);
+            setDownloadSlug(result.payment.bot_slug);
+            setDownloadFileName(result.payment.package_file_name ?? `${result.payment.bot_slug}-package`);
             setDownloadLabel(result.payment.package_file_name?.toLowerCase().endsWith(".apk") ? "Download APK" : "Download package");
           }
           if (interval !== undefined) window.clearInterval(interval);
@@ -77,6 +84,18 @@ export function BotPaymentReturn() {
     };
   }, [reference, retry]);
 
+  async function downloadPackage() {
+    setDownloadBusy(true);
+    setDownloadError("");
+    try {
+      await downloadBotPackage(downloadSlug, downloadFileName);
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "Could not download the bot package.");
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
+
   return (
     <main className="payment-return-page">
       <section className="payment-return-card" aria-live="polite">
@@ -89,10 +108,11 @@ export function BotPaymentReturn() {
         }}>Check again</button>}
         {(state === "completed" || state === "failed" || state === "error") && (
           <div className="payment-return-actions">
-            {state === "completed" && downloadUrl && <a className="primary-button" href={downloadUrl}>{downloadLabel}</a>}
+            {state === "completed" && downloadSlug && <button className="primary-button" type="button" onClick={() => void downloadPackage()} disabled={downloadBusy}>{downloadBusy ? "Preparing download…" : downloadLabel}</button>}
             <Link className="primary-button" to="/dashboard?tab=Bots">Open bot collection</Link>
           </div>
         )}
+        {downloadError && <p role="alert">{downloadError}</p>}
       </section>
     </main>
   );

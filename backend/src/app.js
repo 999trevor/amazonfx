@@ -31,6 +31,7 @@ import adminBotRoutes from "./routes/admin-bots.js";
 import supportRoutes from "./routes/support.js";
 import adminSupportRoutes from "./routes/admin-support.js";
 import adminNotificationRoutes from "./routes/admin-notifications.js";
+import socialLinkRoutes from "./routes/social-links.js";
 
 export const app = express();
 
@@ -98,6 +99,7 @@ app.use("/api/admin/bots", adminBotRoutes);
 app.use("/api/support", supportRoutes);
 app.use("/api/admin/support", adminSupportRoutes);
 app.use("/api/admin/notifications", adminNotificationRoutes);
+app.use("/api/social-links", socialLinkRoutes);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "API endpoint not found." });

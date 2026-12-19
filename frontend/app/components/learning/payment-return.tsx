@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 type PaymentState = "checking" | "pending" | "completed" | "failed" | "error";
 
@@ -27,6 +28,7 @@ export function PaymentReturn() {
       try {
         const response = await fetch(`${API_URL}/api/payments/${encodeURIComponent(reference)}/verify`, {
           credentials: "include",
+          headers: getAuthHeaders(),
         });
         const result = await response.json() as { payment?: { status: string }; error?: string };
         if (!response.ok) throw new Error(result.error ?? "Could not verify the payment.");
@@ -47,6 +49,7 @@ export function PaymentReturn() {
         if (!active) return;
         setState("error");
         setMessage(verificationError instanceof Error ? verificationError.message : "Could not verify the payment.");
+        if (interval !== undefined) window.clearInterval(interval);
       } finally {
         checking = false;
       }
@@ -68,7 +71,7 @@ export function PaymentReturn() {
         <span className="eyebrow dark-eyebrow">AMAZONFX COURSE CHECKOUT</span>
         <h1>{state === "completed" ? "You’re enrolled" : state === "failed" ? "Payment not completed" : state === "error" ? "We couldn’t verify payment" : "Confirming your payment"}</h1>
         <p>{message || "Checking the payment provider securely…"}</p>
-        {state === "pending" && <button type="button" className="primary-button" onClick={() => {
+        {(state === "pending" || state === "error") && <button type="button" className="primary-button" onClick={() => {
           setState("checking");
           setRetryKey((current) => current + 1);
         }}>Check again</button>}

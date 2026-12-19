@@ -19,6 +19,7 @@ import { BotsManagement } from "../components/admin/bots-management";
 import { BotSalesDashboard } from "../components/admin/bot-sales-dashboard";
 import { SupportInbox } from "../components/admin/support-inbox";
 import { NotificationControls } from "../components/admin/notification-controls";
+import { SocialLinksManagement } from "../components/admin/social-links-management";
 import type { IconName } from "../types";
 
 export function meta({}: Route.MetaArgs) {
@@ -102,7 +103,8 @@ type AdminTab =
   | "bots"
   | "bot-sales"
   | "support"
-  | "notifications";
+  | "notifications"
+  | "social-links";
 
 const adminNavigation: { id: AdminTab; label: string; icon: IconName }[] = [
   { id: "overview", label: "Dashboard", icon: "chart" },
@@ -120,6 +122,7 @@ const adminNavigation: { id: AdminTab; label: string; icon: IconName }[] = [
   { id: "bot-sales", label: "Bot sales", icon: "dollar" },
   { id: "support", label: "Support inbox", icon: "message" },
   { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "social-links", label: "Social links", icon: "share" },
 ];
 
 function formatPaymentTotals(totals: Array<{ currency: string; amount: number | string }> = []) {
@@ -1039,6 +1042,8 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
           {activeTab === "support" && <SupportInbox />}
 
           {activeTab === "notifications" && <NotificationControls />}
+
+          {activeTab === "social-links" && <SocialLinksManagement />}
 
           <footer className="footer">
             <span>AmazonFX <span className="footer-separator">·</span> Admin Control Panel</span>

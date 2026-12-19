@@ -57,6 +57,19 @@ const marketTopics = [
   { code: "CRY", title: "Crypto" },
 ] as const;
 
+type SocialPlatform = "telegram" | "tiktok" | "whatsapp";
+type SocialLink = { platform: SocialPlatform; url: string };
+
+const socialPresentation: Record<SocialPlatform, { name: string; detail: string; icon: "send" | "music" | "phone" }> = {
+  telegram: { name: "Telegram", detail: "Join our community", icon: "send" },
+  tiktok: { name: "TikTok", detail: "Follow our videos", icon: "music" },
+  whatsapp: { name: "WhatsApp", detail: "Chat with us", icon: "phone" },
+};
+
+function isSocialPlatform(platform: string): platform is SocialPlatform {
+  return platform === "telegram" || platform === "tiktok" || platform === "whatsapp";
+}
+
 function MarketIllustration({ code }: { code: (typeof marketTopics)[number]["code"] }) {
   if (code === "FX") {
     return (
@@ -124,6 +137,8 @@ export default function Landing() {
   const [account, setAccount] = useState<Account | null>(null);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [selectedGuideIndex, setSelectedGuideIndex] = useState(0);
+  const [socialLinks, setSocialLinks] = useState<SocialLink[]>([]);
+  const [socialLinksError, setSocialLinksError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,6 +165,32 @@ export default function Landing() {
     };
 
     checkSession();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadSocialLinks() {
+      try {
+        const response = await fetch(`${API_URL}/api/social-links`, { signal: controller.signal });
+        const result = await response.json() as {
+          links?: Array<{ platform: string; url: string }>;
+          error?: string;
+        };
+        if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status}).`);
+        if (!Array.isArray(result.links)) throw new Error("The social links response was invalid.");
+        setSocialLinks(result.links.filter((link): link is SocialLink => (
+          isSocialPlatform(link.platform) && typeof link.url === "string"
+        )));
+        setSocialLinksError("");
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        console.error("Could not load social links:", error);
+        setSocialLinksError("Social links are currently unavailable.");
+      }
+    }
+
+    void loadSocialLinks();
     return () => controller.abort();
   }, []);
 
@@ -372,6 +413,39 @@ export default function Landing() {
         </div>
       </section>
 
+      {(socialLinks.length > 0 || socialLinksError) && <section className="landing-social landing-reveal" aria-labelledby="landing-social-title">
+        <div className="landing-container landing-social-inner">
+          <div className="landing-social-copy">
+            <span className="eyebrow dark-eyebrow">STAY CONNECTED</span>
+            <h2 id="landing-social-title">Find us on social media.</h2>
+            <p>Join the community, follow our latest videos, or send us a message.</p>
+          </div>
+          {socialLinksError ? (
+            <p className="landing-social-unavailable" role="status">{socialLinksError}</p>
+          ) : (
+            <div className="landing-social-links">
+              {socialLinks.map((link) => {
+                const social = socialPresentation[link.platform];
+                return (
+                  <a
+                    className="landing-social-link"
+                    href={link.url}
+                    key={social.name}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open AmazonFX on ${social.name} in a new tab`}
+                  >
+                    <span className="landing-social-icon"><Icon name={social.icon} size={19} /></span>
+                    <span className="landing-social-label"><strong>{social.name}</strong><small>{social.detail}</small></span>
+                    <Icon name="external" size={16} />
+                  </a>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>}
+
       <footer className="landing-footer">
         <div className="landing-container landing-footer-inner">
           <a href="/" className="landing-footer-brand"><BrandMark /></a>
@@ -380,7 +454,10 @@ export default function Landing() {
           <a href="/admin" className="landing-footer-admin">Admin</a>
         </div>
       </footer>
-      {authOpen && <AuthDialog onClose={() => setAuthOpen(false)} onAuthenticated={() => navigate("/dashboard")} />}
+      {authOpen && <AuthDialog
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={(authenticated) => navigate(authenticated.role === "admin" ? "/admin" : "/dashboard")}
+      />}
     </main>
   );
 }

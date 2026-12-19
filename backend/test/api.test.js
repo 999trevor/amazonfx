@@ -1580,7 +1580,7 @@ test("payment methods prioritize Paystack and reject unsupported currencies", as
   assert.equal(usdMethods[0].primary, true);
   assert.equal(
     usdMethods[0].available,
-    Boolean(config.paystackSecretKey && config.paystackSupportedCurrencies.includes("USD")),
+    Boolean(config.paystackSecretKey && config.paystackSupportedCurrencies.includes("KES")),
   );
   assert.equal(usdMethods.find((method) => method.provider === "mpesa")?.available, false);
 

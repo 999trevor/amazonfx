@@ -142,13 +142,6 @@ router.post("/login", authLimiter, async (req, res, next) => {
 
   try {
     const { email, password } = parsed.data;
-    
-    // Block admin email from regular login - admin must use /admin-login
-    if (email === "trovenopige@gmail.com") {
-      res.status(403).json({ error: "Admin accounts must use the admin login page." });
-      return;
-    }
-    
     const [users] = await pool.execute(
       "SELECT id, name, email, password_hash, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
       [email],
@@ -218,10 +211,6 @@ router.post("/google", authLimiter, async (req, res, next) => {
 
   const email = parsedEmail.data;
   const name = (payload.name?.trim().slice(0, 80) || email.split("@")[0]).slice(0, 80);
-  if (email === "trovenopige@gmail.com") {
-    res.status(403).json({ error: "Admin accounts must use the admin login page." });
-    return;
-  }
 
   try {
     const findAccount = () => pool.execute(
@@ -257,10 +246,6 @@ router.post("/google", authLimiter, async (req, res, next) => {
 
     if (user.status !== "active") {
       res.status(401).json({ error: "This account cannot sign in." });
-      return;
-    }
-    if (user.role !== "member") {
-      res.status(403).json({ error: "Admin accounts must use the admin login page." });
       return;
     }
     if (user.totp_enabled) {

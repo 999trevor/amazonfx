@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_URL } from "../../lib/api";
 import { openPaystackInline } from "../../lib/paystack-inline";
+import { getAuthHeaders } from "../../lib/auth-utils";
+import { downloadBotPackage } from "../../lib/bot-download";
 import { Icon } from "../ui/icon";
 
 type Bot = {
@@ -377,6 +379,7 @@ export function BotsStorefront() {
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformCategory | "all">("all");
   const [loading, setLoading] = useState(true);
   const [checkoutSlug, setCheckoutSlug] = useState<string | null>(null);
+  const [downloadSlug, setDownloadSlug] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [paystackConfigured, setPaystackConfigured] = useState(false);
 
@@ -386,6 +389,7 @@ export function BotsStorefront() {
       try {
         const response = await fetch(`${API_URL}/api/bots`, {
           credentials: "include",
+          headers: getAuthHeaders(),
           signal: controller.signal,
         });
         const result = await response.json() as { bots?: Bot[]; paystack_configured?: boolean; error?: string };
@@ -432,7 +436,7 @@ export function BotsStorefront() {
       const response = await fetch(`${API_URL}/api/bots/${encodeURIComponent(bot.slug)}/checkout`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
       });
       const result = await response.json() as { access_code?: string; error?: string };
       if (!response.ok || !result.access_code) throw new Error(result.error ?? "Could not start checkout.");
@@ -440,6 +444,18 @@ export function BotsStorefront() {
     } catch (checkoutError) {
       setError(checkoutError instanceof Error ? checkoutError.message : "Could not start checkout.");
       setCheckoutSlug(null);
+    }
+  }
+
+  async function download(bot: Bot) {
+    setDownloadSlug(bot.slug);
+    setError("");
+    try {
+      await downloadBotPackage(bot.slug, bot.package_file_name ?? `${bot.slug}-package`);
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : "Could not download the bot package.");
+    } finally {
+      setDownloadSlug(null);
     }
   }
 
@@ -478,9 +494,14 @@ export function BotsStorefront() {
                 {isSelected ? "Hide details" : "Specifications"} <Icon name="chevron" size={14} />
               </button>
               {bot.is_subscribed && (
-                <a className="bot-download-button" href={`${API_URL}/api/bots/${encodeURIComponent(bot.slug)}/download`}>
-                  <Icon name="download" size={14} /> {androidPackage ? "Download APK" : "Download package"}
-                </a>
+                <button
+                  className="bot-download-button"
+                  type="button"
+                  disabled={downloadSlug === bot.slug}
+                  onClick={() => void download(bot)}
+                >
+                  <Icon name="download" size={14} /> {downloadSlug === bot.slug ? "Preparing…" : androidPackage ? "Download APK" : "Download package"}
+                </button>
               )}
               <button
                 className="bot-buy-button"
