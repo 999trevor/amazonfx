@@ -6,10 +6,39 @@ import { BrandMark } from "../ui/brand-mark";
 import { Icon } from "../ui/icon";
 import { GoogleSignInButton } from "./google-signin-button";
 
+function PasswordVisibilityToggle({
+  visible,
+  controls,
+  onToggle,
+}: {
+  visible: boolean;
+  controls: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="auth-password-toggle"
+      aria-label={visible ? "Hide password" : "Show password"}
+      aria-controls={controls}
+      aria-pressed={visible}
+      onClick={onToggle}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        {visible && <path d="m3 3 18 18" />}
+      </svg>
+    </button>
+  );
+}
+
 export function AuthDialog({ onClose, onAuthenticated }: { onClose: () => void; onAuthenticated: (account: Account) => void }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [forgotPassword, setForgotPassword] = useState(false);
@@ -156,8 +185,29 @@ export function AuthDialog({ onClose, onAuthenticated }: { onClose: () => void; 
             <form className="auth-form" onSubmit={submit}>
               {mode === "register" && <label>Your name<input name="name" autoComplete="name" required minLength={2} maxLength={80} /></label>}
               <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-              <label>Password<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "register" ? "Enter password" : ""} required minLength={8} maxLength={128} />{mode === "register" && <small>Use at least 8 characters (up to 72 UTF-8 bytes).</small>}</label>
-              {mode === "register" && <label>Confirm Password<input name="confirmPassword" type="password" autoComplete="new-password" placeholder="Re-enter password" required minLength={8} maxLength={128} /></label>}
+              <label>Password
+                <span className="auth-password-field">
+                  <input id="auth-password" name="password" type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "register" ? "Enter password" : ""} required minLength={8} maxLength={128} />
+                  <PasswordVisibilityToggle
+                    visible={showPassword}
+                    controls="auth-password"
+                    onToggle={() => setShowPassword((visible) => !visible)}
+                  />
+                </span>
+                {mode === "register" && <small>Use at least 8 characters (up to 72 UTF-8 bytes).</small>}
+              </label>
+              {mode === "register" && (
+                <label>Confirm Password
+                  <span className="auth-password-field">
+                    <input id="auth-confirm-password" name="confirmPassword" type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder="Re-enter password" required minLength={8} maxLength={128} />
+                    <PasswordVisibilityToggle
+                      visible={showConfirmPassword}
+                      controls="auth-confirm-password"
+                      onToggle={() => setShowConfirmPassword((visible) => !visible)}
+                    />
+                  </span>
+                </label>
+              )}
               {requiresTwoFactor && <label>Authenticator code<input name="twoFactorCode" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required minLength={6} maxLength={6} value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /></label>}
               {error && <p className="auth-error" role="alert">{error}</p>}
               <button className="primary-button auth-submit" disabled={submitting}>{submitting ? "Please wait…" : requiresTwoFactor ? "Verify code" : mode === "login" ? "Sign in" : "Create account"} <Icon name="arrow" size={15} /></button>
