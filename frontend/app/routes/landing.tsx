@@ -212,7 +212,7 @@ export default function Landing() {
 
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
-  }, []);
+  }, [socialLinks.length, socialLinksError]);
 
   const continueToDashboard = () => {
     if (account) navigate("/dashboard");
