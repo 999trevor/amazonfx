@@ -63,6 +63,7 @@ test("enrolled courses include lesson progress and the learner's recent quiz res
     }
     if (sql.includes("FROM course_enrollments ce")) {
       assert.deepEqual(params, [42]);
+      assert.doesNotMatch(sql, /ce\.last_accessed_at/);
       return [[enrolledCourse], []];
     }
     if (sql.includes("FROM quiz_attempts qa")) {
@@ -116,6 +117,8 @@ test("lesson progress updates only active enrollments and recalculates course pr
       return [[{ lesson_count: 4, completed_lessons: 3 }], []];
     }
     if (sql.includes("UPDATE course_enrollments")) {
+      assert.match(sql, /SET progress_percent = \?/);
+      assert.doesNotMatch(sql, /last_accessed_at = CURRENT_TIMESTAMP/);
       writes.push({ sql, params });
       return [{ affectedRows: 1 }, []];
     }

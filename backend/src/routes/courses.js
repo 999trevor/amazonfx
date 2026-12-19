@@ -55,20 +55,12 @@ router.get("/enrolled", requireUser, async (req, res, next) => {
                  AND sp.last_accessed_at IS NOT NULL
                ORDER BY sp.last_accessed_at DESC, sp.updated_at DESC, sp.id DESC
                LIMIT 1) AS last_lesson_title,
-              COALESCE(
-                (SELECT MAX(sp.last_accessed_at) FROM student_progress sp
-                 WHERE sp.user_id = ce.user_id AND sp.course_id = ce.course_id),
-                ce.last_accessed_at
-              ) AS last_accessed_at
+              (SELECT MAX(sp.last_accessed_at) FROM student_progress sp
+               WHERE sp.user_id = ce.user_id AND sp.course_id = ce.course_id) AS last_accessed_at
        FROM course_enrollments ce
        JOIN courses c ON ce.course_id = c.id
        WHERE ce.user_id = ?
-       ORDER BY COALESCE(
-         (SELECT MAX(sp.last_accessed_at) FROM student_progress sp
-          WHERE sp.user_id = ce.user_id AND sp.course_id = ce.course_id),
-         ce.last_accessed_at,
-         ce.enrolled_at
-       ) DESC, ce.enrolled_at DESC`,
+       ORDER BY ce.enrolled_at DESC`,
       [req.user.id]
     );
     const [recentQuizResults] = await pool.execute(
@@ -200,7 +192,7 @@ router.post("/:courseId/lessons/:lessonId/progress", requireUser, async (req, re
 
     await pool.execute(
       `UPDATE course_enrollments
-       SET progress_percent = ?, last_accessed_at = CURRENT_TIMESTAMP
+       SET progress_percent = ?
        WHERE user_id = ? AND course_id = ?
          AND enrollment_status = 'active'
          AND payment_status IN ('free', 'completed')`,
