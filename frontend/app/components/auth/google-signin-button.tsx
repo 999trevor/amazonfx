@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 type GoogleCredentialResponse = { credential?: string };
 type GoogleButtonOptions = {
   theme: "outline";
-  size: "large";
+  size: "medium";
   text: "continue_with";
   shape: "rectangular";
   logo_alignment: "left";
@@ -65,11 +65,11 @@ export function GoogleSignInButton({
       });
       window.google.accounts.id.renderButton(buttonRef.current, {
         theme: "outline",
-        size: "large",
+        size: "medium",
         text: "continue_with",
         shape: "rectangular",
         logo_alignment: "left",
-        width: Math.min(360, Math.max(240, buttonRef.current.clientWidth)),
+        width: Math.min(320, Math.max(220, buttonRef.current.clientWidth - 24)),
       });
     };
     const handleLoadError = () => onLoadErrorRef.current("Google sign-in could not be loaded. Please try again.");
