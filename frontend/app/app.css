@@ -6515,9 +6515,86 @@ table thead {
   margin: 0 0 8px;
 }
 
+.my-learning-progress {
+  background: #e7eee8;
+  border-radius: 999px;
+  height: 7px;
+  margin: 12px 0 6px;
+  overflow: hidden;
+}
+
+.my-learning-progress span {
+  background: linear-gradient(90deg, #398065, #6ea780);
+  border-radius: inherit;
+  display: block;
+  height: 100%;
+  transition: width 180ms ease;
+}
+
+.my-learning-progress-details {
+  color: #77877d;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 9px;
+  gap: 4px 12px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
 .my-learning-course small {
   color: #89978e;
   font-size: 9px;
+}
+
+.my-learning-quiz-panel {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid #e5ebe6;
+  border-radius: 13px;
+  margin-bottom: 20px;
+  padding: 18px;
+}
+
+.my-learning-quiz-heading h2 {
+  color: #24392c;
+  font-size: 16px;
+  margin: 5px 0 14px;
+}
+
+.my-learning-quiz-list {
+  display: grid;
+  gap: 8px;
+}
+
+.my-learning-quiz-list article {
+  align-items: center;
+  border-top: 1px solid #edf1ed;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding-top: 10px;
+}
+
+.my-learning-quiz-list article div {
+  display: grid;
+  gap: 3px;
+}
+
+.my-learning-quiz-list strong {
+  color: #315d40;
+  font-size: 11px;
+}
+
+.my-learning-quiz-list span,
+.my-learning-quiz-list small,
+.my-learning-quiz-empty {
+  color: #77877d;
+  font-size: 9px;
+}
+
+.my-learning-quiz-score {
+  color: #398065 !important;
+  font-size: 14px !important;
+  font-weight: 750;
 }
 
 .my-learning-course-action {

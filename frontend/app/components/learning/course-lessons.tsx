@@ -8,6 +8,8 @@ interface Lesson {
   content: string;
   position: number;
   estimated_minutes: number;
+  progress_status: "not_started" | "in_progress" | "completed";
+  last_accessed_at: string | null;
 }
 
 interface Course {
@@ -31,6 +33,8 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
   const [completed, setCompleted] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [completionError, setCompletionError] = useState("");
+  const [savingLessonId, setSavingLessonId] = useState<number | null>(null);
+  const [progressError, setProgressError] = useState("");
 
   useEffect(() => {
     if (!courseId) {
@@ -57,7 +61,15 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
         setLessons(data.lessons || []);
         setCompleted(Boolean(data.completed));
         if (data.lessons && data.lessons.length > 0) {
-          setSelectedLesson(data.lessons[0]);
+          const requestedLessonId = typeof window === "undefined"
+            ? Number.NaN
+            : Number(new URLSearchParams(window.location.search).get("lesson"));
+          const requestedLesson = data.lessons.find((lesson) => lesson.id === requestedLessonId);
+          setSelectedLesson(
+            requestedLesson
+              ?? data.lessons.find((lesson) => lesson.progress_status === "in_progress")
+              ?? data.lessons[0]
+          );
         }
       } else {
         const errorData = await response.json().catch(() => ({})) as { error?: string };
@@ -67,6 +79,66 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
       setError(error instanceof Error ? error.message : "Could not reach the AmazonFX API.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!courseId || !selectedLesson) return;
+    const controller = new AbortController();
+    const lessonId = selectedLesson.id;
+
+    const trackLessonVisit = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/courses/${courseId}/lessons/${lessonId}/progress`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+          body: JSON.stringify({ status: "in_progress" }),
+          signal: controller.signal,
+        });
+        const result = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(result.error ?? "Could not save lesson progress.");
+        setProgressError("");
+        setLessons((currentLessons) => currentLessons.map((lesson) =>
+          lesson.id === lessonId && lesson.progress_status !== "completed"
+            ? { ...lesson, progress_status: "in_progress" }
+            : lesson
+        ));
+      } catch (trackingError) {
+        if (controller.signal.aborted) return;
+        setProgressError(
+          trackingError instanceof Error ? trackingError.message : "Could not save lesson progress."
+        );
+      }
+    };
+
+    void trackLessonVisit();
+    return () => controller.abort();
+  }, [courseId, selectedLesson?.id]);
+
+  const markLessonComplete = async () => {
+    if (!courseId || !selectedLesson || savingLessonId !== null) return;
+    const lessonId = selectedLesson.id;
+    setSavingLessonId(lessonId);
+    setProgressError("");
+    try {
+      const response = await fetch(`${API_URL}/api/courses/${courseId}/lessons/${lessonId}/progress`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ status: "completed" }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not save lesson progress.");
+      setLessons((currentLessons) => currentLessons.map((lesson) =>
+        lesson.id === lessonId ? { ...lesson, progress_status: "completed" } : lesson
+      ));
+    } catch (trackingError) {
+      setProgressError(
+        trackingError instanceof Error ? trackingError.message : "Could not save lesson progress."
+      );
+    } finally {
+      setSavingLessonId(null);
     }
   };
 
@@ -109,6 +181,10 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
     };
     return icons[level.toLowerCase()] || "📚";
   };
+
+  const selectedLessonStatus = selectedLesson
+    ? lessons.find((lesson) => lesson.id === selectedLesson.id)?.progress_status ?? selectedLesson.progress_status
+    : null;
 
   if (loading) {
     return (
@@ -316,7 +392,7 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
                           fontSize: "11px",
                           color: "#999"
                         }}>
-                          {lesson.estimated_minutes} min
+                          {lesson.progress_status === "completed" ? "✓ Completed" : `${lesson.estimated_minutes} min`}
                         </div>
                       </div>
                     </div>
@@ -385,6 +461,36 @@ export function CourseLessons({ courseId: initialCourseId }: { courseId?: string
                   wordWrap: "break-word"
                 }}>
                   {selectedLesson.content}
+                </div>
+
+                <div style={{
+                  alignItems: "center",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                  marginBottom: "24px",
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => void markLessonComplete()}
+                    disabled={selectedLessonStatus === "completed" || savingLessonId === selectedLesson.id}
+                    style={{
+                      background: selectedLessonStatus === "completed" ? "#24533d" : "linear-gradient(135deg, #d4a574 0%, #c89d5d 100%)",
+                      border: 0,
+                      borderRadius: "7px",
+                      color: selectedLessonStatus === "completed" ? "#fff" : "#000",
+                      cursor: selectedLessonStatus === "completed" ? "default" : "pointer",
+                      fontWeight: 800,
+                      padding: "10px 15px",
+                    }}
+                  >
+                    {savingLessonId === selectedLesson.id
+                      ? "Saving progress…"
+                      : selectedLessonStatus === "completed"
+                        ? "✓ Lesson completed"
+                        : "Mark lesson complete"}
+                  </button>
+                  {progressError && <p role="alert" style={{ color: "#ff8c82", fontSize: "13px", margin: 0 }}>{progressError}</p>}
                 </div>
 
                 {/* Navigation Buttons */}
