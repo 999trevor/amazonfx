@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import rateLimit from "express-rate-limit";
@@ -13,15 +13,6 @@ const router = Router();
 const referencePattern = /^afx-[a-f0-9]{32}$/;
 const packageDirectory = config.botPackageStorageDir;
 
-const checkoutLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 6,
-  keyGenerator: (req) => `user:${req.user.id}`,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: "Too many bot checkout attempts. Please wait before trying again." },
-});
-
 const verificationLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 20,
@@ -30,6 +21,17 @@ const verificationLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many payment status checks. Please wait a moment and retry." },
 });
+
+async function packageFileExists(fileKey) {
+  if (!BOT_PACKAGE_KEY_PATTERN.test(fileKey ?? "")) return false;
+  try {
+    await access(path.join(packageDirectory, fileKey));
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
 
 async function providerJson(url, options) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15_000) });
@@ -157,7 +159,6 @@ router.get("/", requireUser, async (req, res, next) => {
        FROM bot_products b
        LEFT JOIN bot_subscriptions s ON s.bot_id = b.id AND s.user_id = ?
        WHERE b.listing_status = 'published'
-          OR (s.status = 'active' AND s.ends_at > UTC_TIMESTAMP())
        ORDER BY b.id`,
       [Boolean(config.paystackSecretKey), req.user.id],
     );
@@ -181,17 +182,17 @@ router.get("/", requireUser, async (req, res, next) => {
     }
     res.json({
       paystack_configured: Boolean(config.paystackSecretKey),
-      bots: bots.map(({ package_file_key: _packageKey, demo_video_file_key: demoVideoKey, ...bot }) => ({
+      bots: await Promise.all(bots.map(async ({ package_file_key: packageKey, demo_video_file_key: demoVideoKey, ...bot }) => ({
         ...bot,
         demo_videos: videosByBot.get(String(bot.id)) ?? [],
-        package_available: Boolean(bot.package_available),
+        package_available: await packageFileExists(packageKey),
         purchase_available: Boolean(bot.purchase_available),
         is_subscribed: Boolean(bot.is_subscribed),
         demo_video_file_available: BOT_DEMO_VIDEO_KEY_PATTERN.test(demoVideoKey ?? ""),
         specifications: bot.specifications ?? "",
         test_methodology: bot.test_methodology ?? "",
         risk_disclosure: bot.risk_disclosure ?? "",
-      })),
+      }))),
     });
   } catch (error) {
     next(error);
@@ -229,116 +230,8 @@ router.get("/:slug/demo-video", requireUser, async (req, res, next) => {
   }
 });
 
-router.post("/:slug/checkout", requireUser, checkoutLimiter, async (req, res, next) => {
-  try {
-    const [[bot]] = await pool.execute(
-      `SELECT id, name, monthly_price, currency, package_file_key
-       FROM bot_products WHERE slug = ? AND listing_status = 'published'`,
-      [req.params.slug],
-    );
-    if (!bot) {
-      res.status(404).json({ error: "Bot listing not found." });
-      return;
-    }
-    if (!config.paystackSecretKey) {
-      res.status(503).json({ error: "Paystack checkout is not configured yet." });
-      return;
-    }
-    if (bot.currency !== "USD" || !BOT_PACKAGE_KEY_PATTERN.test(bot.package_file_key ?? "")) {
-      res.status(503).json({ error: "This bot is not ready for purchase and download yet." });
-      return;
-    }
-    if (Number(bot.monthly_price) <= 0) {
-      res.status(503).json({ error: "This bot does not have a valid subscription price." });
-      return;
-    }
-    try {
-      await access(path.join(packageDirectory, bot.package_file_key));
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        res.status(503).json({ error: "The bot setup package is not available yet." });
-        return;
-      }
-      throw error;
-    }
-
-    const reference = `afx-${randomBytes(16).toString("hex")}`;
-    const amount = Number(bot.monthly_price);
-    const connection = await pool.getConnection();
-    let paymentId;
-    try {
-      await connection.beginTransaction();
-      await connection.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", [req.user.id]);
-      const [[pending]] = await connection.execute(
-        `SELECT id FROM bot_payments
-         WHERE user_id = ? AND bot_id = ? AND status = 'pending'
-           AND created_at >= UTC_TIMESTAMP() - INTERVAL 30 MINUTE
-         LIMIT 1 FOR UPDATE`,
-        [req.user.id, bot.id],
-      );
-      if (pending) {
-        await connection.rollback();
-        res.status(409).json({ error: "A payment for this bot is already in progress. Check its status before trying again." });
-        return;
-      }
-      const [inserted] = await connection.execute(
-        `INSERT INTO bot_payments (user_id, bot_id, amount, currency, provider, provider_reference)
-         VALUES (?, ?, ?, ?, 'paystack', ?)`,
-        [req.user.id, bot.id, amount, bot.currency, reference],
-      );
-      paymentId = inserted.insertId;
-      await connection.commit();
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
-
-    const callback = new URL("/bot-payment/return", config.frontendOrigin.split(",")[0].trim());
-    callback.searchParams.set("reference", reference);
-    try {
-      const result = await providerJson(
-        "https://api.paystack.co/transaction/initialize",
-        {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${config.paystackSecretKey}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            email: req.user.email,
-            amount: Math.round(amount * 100),
-            currency: bot.currency,
-            reference,
-            callback_url: callback.toString(),
-            metadata: {
-              purchase_type: "bot_subscription",
-              user_id: String(req.user.id),
-              bot_id: String(bot.id),
-            },
-          }),
-        },
-      );
-      if (result.status !== true || result.data?.reference !== reference || !result.data?.access_code) {
-        throw new Error("Paystack could not start bot checkout.");
-      }
-      await pool.execute(
-        "UPDATE bot_payments SET provider_transaction_id = ? WHERE id = ?",
-        [result.data.access_code ? String(result.data.access_code) : null, paymentId],
-      );
-      res.status(201).json({
-        payment: { reference, status: "pending", provider: "paystack", bot_name: bot.name },
-        access_code: String(result.data.access_code),
-      });
-    } catch (providerError) {
-      console.error("Bot Paystack checkout initialization failed:", providerError);
-      await markBotPaymentFailed(paymentId, "Paystack could not start the bot checkout.");
-      res.status(502).json({ error: "Could not start bot checkout. Please try again later." });
-    }
-  } catch (error) {
-    next(error);
-  }
+router.post("/:slug/checkout", requireUser, (_req, res) => {
+  res.status(410).json({ error: "Bot packages are free for signed-in members; checkout is no longer available." });
 });
 
 router.get("/payments/:reference/verify", requireUser, verificationLimiter, async (req, res, next) => {
@@ -416,15 +309,13 @@ router.post("/paystack/webhook", async (req, res, next) => {
 router.get("/:slug/download", requireUser, async (req, res, next) => {
   try {
     const [[bot]] = await pool.execute(
-      `SELECT b.name, b.package_file_key, b.package_file_name, s.ends_at
-       FROM bot_products b
-       JOIN bot_subscriptions s ON s.bot_id = b.id
-       WHERE b.slug = ? AND s.user_id = ? AND s.status = 'active'
-         AND s.ends_at > UTC_TIMESTAMP()`,
-      [req.params.slug, req.user.id],
+      `SELECT name, package_file_key, package_file_name
+       FROM bot_products
+       WHERE slug = ? AND listing_status = 'published'`,
+      [req.params.slug],
     );
     if (!bot) {
-      res.status(403).json({ error: "An active subscription is required to download this bot." });
+      res.status(404).json({ error: "Bot listing not found." });
       return;
     }
     if (!BOT_PACKAGE_KEY_PATTERN.test(bot.package_file_key ?? "")) {

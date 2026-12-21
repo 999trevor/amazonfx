@@ -31,6 +31,7 @@ const validBot = {
 
 test("accepts a valid editable bot listing", () => {
   assert.equal(botSchema.safeParse(validBot).success, true);
+  assert.equal(botSchema.safeParse({ ...validBot, monthly_price: 0 }).success, true);
 });
 
 test("rejects invalid bot pricing, listing status, and empty product details", () => {

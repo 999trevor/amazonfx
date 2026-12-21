@@ -49,11 +49,11 @@ after(async () => {
   await pool.end();
 });
 
-test("admins can upload APK packages for subscription-gated downloads", async () => {
+test("admins can upload packages for free authenticated member downloads", async () => {
   const originalExecute = pool.execute;
   let savedPackageKey;
   let savedFileName;
-  let subscriptionActive = true;
+  let listingPublished = true;
   pool.execute = async (query, params = []) => {
     const sql = String(query);
     if (sql.includes("FROM users WHERE id = ? LIMIT 1")) return [[admin], []];
@@ -64,8 +64,8 @@ test("admins can upload APK packages for subscription-gated downloads", async ()
       [savedPackageKey, savedFileName] = params;
       return [{ affectedRows: 1 }, []];
     }
-    if (sql.includes("JOIN bot_subscriptions s")) {
-      return [subscriptionActive ? [{
+    if (sql.includes("FROM bot_products") && sql.includes("WHERE slug = ? AND listing_status = 'published'")) {
+      return [listingPublished ? [{
         name: "Android bot",
         package_file_key: savedPackageKey,
         package_file_name: savedFileName,
@@ -95,14 +95,23 @@ test("admins can upload APK packages for subscription-gated downloads", async ()
     assert.equal(savedFileName, "android-bot.apk");
     assert.deepEqual(await readFile(path.join(packageDirectory, savedPackageKey)), apk);
 
+    const anonymousDownload = await fetch(`${baseUrl}/api/bots/android-bot/download`);
+    assert.equal(anonymousDownload.status, 401);
+
     const download = await fetch(`${baseUrl}/api/bots/android-bot/download`, { headers: authHeaders() });
     assert.equal(download.status, 200);
     assert.match(download.headers.get("content-disposition") ?? "", /android-bot\.apk/);
     assert.deepEqual(Buffer.from(await download.arrayBuffer()), apk);
 
-    subscriptionActive = false;
-    const expiredDownload = await fetch(`${baseUrl}/api/bots/android-bot/download`, { headers: authHeaders() });
-    assert.equal(expiredDownload.status, 403);
+    const checkout = await fetch(`${baseUrl}/api/bots/android-bot/checkout`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    assert.equal(checkout.status, 410);
+
+    listingPublished = false;
+    const unpublishedDownload = await fetch(`${baseUrl}/api/bots/android-bot/download`, { headers: authHeaders() });
+    assert.equal(unpublishedDownload.status, 404);
   } finally {
     pool.execute = originalExecute;
     if (savedPackageKey) await unlink(path.join(packageDirectory, savedPackageKey));

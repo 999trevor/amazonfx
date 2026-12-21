@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { API_URL } from "../../lib/api";
-import { openPaystackInline } from "../../lib/paystack-inline";
 import { getAuthHeaders } from "../../lib/auth-utils";
 import { downloadBotPackage } from "../../lib/bot-download";
 import { Icon } from "../ui/icon";
@@ -9,8 +8,6 @@ type Bot = {
   slug: string;
   name: string;
   description: string;
-  monthly_price: number | string;
-  currency: string;
   platform_compatibility: string;
   setup_information: string;
   specifications: string;
@@ -26,9 +23,6 @@ type Bot = {
   performance_report_url: string | null;
   package_available: boolean;
   package_file_name: string | null;
-  purchase_available: boolean;
-  is_subscribed: boolean;
-  subscription_ends_at: string | null;
 };
 
 type BotDemoVideo = {
@@ -99,14 +93,6 @@ function isAndroidPackage(bot: Bot) {
   return bot.package_file_name?.toLowerCase().endsWith(".apk") ?? false;
 }
 
-function formatPrice(price: number | string, currency: string) {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 2,
-  }).format(Number(price));
-}
-
 function getSpecifications(value: string) {
   return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 }
@@ -160,7 +146,7 @@ const demoSetupSteps = [
   },
   {
     title: "Get the verified bot package",
-    description: "Download only from this storefront when access is available. If no verified package or instructions are provided, ask the administrator before proceeding.",
+    description: "Download the package from this storefront once it is available. If no package or instructions are provided, ask the administrator before proceeding.",
   },
   {
     title: "Install and review settings",
@@ -375,13 +361,11 @@ export function BotsStorefront() {
   const [bots, setBots] = useState<Bot[]>([]);
   const [selectedBot, setSelectedBot] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "available" | "owned">("all");
+  const [filter, setFilter] = useState<"all" | "downloadable" | "coming-soon">("all");
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformCategory | "all">("all");
   const [loading, setLoading] = useState(true);
-  const [checkoutSlug, setCheckoutSlug] = useState<string | null>(null);
   const [downloadSlug, setDownloadSlug] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [paystackConfigured, setPaystackConfigured] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -392,10 +376,9 @@ export function BotsStorefront() {
           headers: getAuthHeaders(),
           signal: controller.signal,
         });
-        const result = await response.json() as { bots?: Bot[]; paystack_configured?: boolean; error?: string };
+        const result = await response.json() as { bots?: Bot[]; error?: string };
         if (!response.ok) throw new Error(result.error ?? "Could not load bot listings.");
         setBots(result.bots ?? []);
-        setPaystackConfigured(Boolean(result.paystack_configured));
       } catch (loadError) {
         if (!(loadError instanceof DOMException && loadError.name === "AbortError")) {
           setError(loadError instanceof Error ? loadError.message : "Could not load bot listings.");
@@ -411,7 +394,7 @@ export function BotsStorefront() {
 
   const matchingBots = useMemo(() => bots.filter((bot) => {
     const matchesSearch = `${bot.name} ${bot.description} ${bot.platform_compatibility} ${bot.specifications}`.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filter === "all" || (filter === "available" ? bot.purchase_available : bot.is_subscribed);
+    const matchesFilter = filter === "all" || (filter === "downloadable" ? bot.package_available : !bot.package_available);
     return matchesSearch && matchesFilter;
   }), [bots, filter, search]);
   const visibleBots = useMemo(() => matchingBots.filter((bot) => (
@@ -429,24 +412,6 @@ export function BotsStorefront() {
   const unconfirmedCount = matchingBots.filter((bot) => getPlatformCategory(bot) === "unconfirmed").length;
   const selected = visibleBots.find((bot) => bot.slug === selectedBot);
 
-  async function purchase(bot: Bot) {
-    setCheckoutSlug(bot.slug);
-    setError("");
-    try {
-      const response = await fetch(`${API_URL}/api/bots/${encodeURIComponent(bot.slug)}/checkout`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-      });
-      const result = await response.json() as { access_code?: string; error?: string };
-      if (!response.ok || !result.access_code) throw new Error(result.error ?? "Could not start checkout.");
-      await openPaystackInline(result.access_code);
-    } catch (checkoutError) {
-      setError(checkoutError instanceof Error ? checkoutError.message : "Could not start checkout.");
-      setCheckoutSlug(null);
-    }
-  }
-
   async function download(bot: Bot) {
     setDownloadSlug(bot.slug);
     setError("");
@@ -463,7 +428,6 @@ export function BotsStorefront() {
     const features = getSpecifications(bot.specifications);
     const botArtwork = getBotArtwork(bot);
     const androidPackage = isAndroidPackage(bot);
-    const isBusy = checkoutSlug === bot.slug;
     const isSelected = selected?.slug === bot.slug;
     return (
       <article className={`bot-product-card bot-${index % 2 === 0 ? "mint" : "gold"}`} key={bot.slug}>
@@ -471,11 +435,11 @@ export function BotsStorefront() {
           {botArtwork
             ? <img src={botArtwork.src} alt={botArtwork.alt} loading="lazy" />
             : <div className="bot-generated-art" aria-hidden="true"><span>{bot.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span></div>}
-          <span className={`bot-card-pill${bot.is_subscribed ? " active" : ""}`}>{bot.is_subscribed ? "SUBSCRIBED" : bot.package_available ? androidPackage ? "ANDROID APK READY" : "PACKAGE READY" : "COMING SOON"}</span>
+          <span className="bot-card-pill">{bot.package_available ? androidPackage ? "ANDROID FREE DOWNLOAD" : "FREE DOWNLOAD" : "COMING SOON"}</span>
           <span className="bot-card-icon"><Icon name="bot" size={18} /></span>
         </div>
         <div className="bot-product-copy">
-          <div className="bot-product-label"><span>AMAZONFX SYSTEMS</span><span className="bot-renewal-label">{androidPackage ? "Android APK · Monthly access" : "Monthly access"}</span></div>
+          <div className="bot-product-label"><span>AMAZONFX SYSTEMS</span><span className="bot-renewal-label">{androidPackage ? "Android APK · Free for members" : "Free member download"}</span></div>
           <h3>{bot.name}</h3>
           <p>{bot.description}</p>
           <div className="bot-feature-preview">
@@ -488,32 +452,21 @@ export function BotsStorefront() {
             <span>{getTestTypeLabel(bot.test_type)}{bot.test_type !== "not_provided" ? ` · ${bot.test_period}` : ""}</span>
           </div>
           <div className="bot-card-bottom">
-            <div className="bot-price"><strong>{formatPrice(bot.monthly_price, bot.currency)}</strong><span>/ month</span></div>
+            <div className="bot-price"><strong>{bot.package_available ? "Free" : "Coming soon"}</strong><span>for signed-in members</span></div>
             <div className="bot-card-actions">
               <button className="bot-details-button" type="button" onClick={() => setSelectedBot(isSelected ? null : bot.slug)} aria-expanded={isSelected}>
                 {isSelected ? "Hide details" : "Specifications"} <Icon name="chevron" size={14} />
               </button>
-              {bot.is_subscribed && (
-                <button
-                  className="bot-download-button"
-                  type="button"
-                  disabled={downloadSlug === bot.slug}
-                  onClick={() => void download(bot)}
-                >
-                  <Icon name="download" size={14} /> {downloadSlug === bot.slug ? "Preparing…" : androidPackage ? "Download APK" : "Download package"}
-                </button>
-              )}
               <button
-                className="bot-buy-button"
+                className="bot-download-button"
                 type="button"
-                disabled={!bot.purchase_available || isBusy}
-                onClick={() => void purchase(bot)}
+                disabled={!bot.package_available || downloadSlug === bot.slug}
+                onClick={() => void download(bot)}
               >
-                {isBusy ? "Preparing…" : bot.is_subscribed ? "Renew monthly" : bot.purchase_available ? "Get access" : "Not available yet"}
+                <Icon name="download" size={14} /> {downloadSlug === bot.slug ? "Preparing…" : bot.package_available ? androidPackage ? "Download APK" : "Download package" : "Package coming soon"}
               </button>
             </div>
           </div>
-          {bot.is_subscribed && bot.subscription_ends_at && <p className="bot-expiry">Access through {new Date(bot.subscription_ends_at).toLocaleDateString()}</p>}
         </div>
       </article>
     );
@@ -525,10 +478,10 @@ export function BotsStorefront() {
         <div className="bots-hero-copy">
           <span className="eyebrow dark-eyebrow">AMAZONFX AUTOMATION</span>
           <h1>Precision tools.<br /><span>Your process, in control.</span></h1>
-          <p>Discover our automated trading systems, compare their verified specifications, and manage your access in one place.</p>
+          <p>Discover our automated trading systems, compare their specifications, and download published packages as a signed-in member.</p>
           <div className="bots-hero-points">
-            <span><Icon name="shield" size={15} /> Manual monthly renewals</span>
-            <span><Icon name="download" size={15} /> Secure member downloads</span>
+            <span><Icon name="shield" size={15} /> Free for signed-in members</span>
+            <span><Icon name="download" size={15} /> Secure package downloads</span>
           </div>
         </div>
         <div className="bots-hero-art" aria-hidden="true">
@@ -541,14 +494,10 @@ export function BotsStorefront() {
       </header>
 
       <div className="bots-store-status" role="status">
-        <span className={`bots-status-dot${paystackConfigured ? " ready" : ""}`} />
+        <span className="bots-status-dot ready" />
         <div>
-          <strong>{paystackConfigured ? "Manual monthly access" : "Purchases opening soon"}</strong>
-          <span>{paystackConfigured
-            ? bots.some((bot) => bot.purchase_available)
-              ? "Pay securely with Paystack. Renew each month to keep your download access active."
-              : "Paystack is configured, but a package must be uploaded and reviewed before purchase can open."
-            : "USD checkout is not configured yet. Admins can prepare listings and upload the verified bot packages."}</span>
+          <strong>Free bot downloads</strong>
+          <span>Published packages are free to download for signed-in members. Packages appear here after an administrator uploads them.</span>
         </div>
       </div>
 
@@ -559,8 +508,8 @@ export function BotsStorefront() {
       <div className="bots-filter-row" role="group" aria-label="Filter bot listings">
         {([
           ["all", "All systems"],
-          ["available", "Ready to purchase"],
-          ["owned", "My subscriptions"],
+          ["downloadable", "Ready to download"],
+          ["coming-soon", "Coming soon"],
         ] as const).map(([value, label]) => (
           <button key={value} type="button" className={filter === value ? "selected" : ""} onClick={() => setFilter(value)} aria-pressed={filter === value}>{label}</button>
         ))}
@@ -643,7 +592,7 @@ export function BotsStorefront() {
           <p className="bot-details-description">{selected.description}</p>
           {isAndroidPackage(selected) && (
             <p className="bot-apk-note" role="note">
-              Android APK download is included with active access. Only install software from a publisher you trust; AmazonFX does not independently scan or verify uploaded APKs.
+              Android APK downloads are free for signed-in members. Only install software from a publisher you trust; AmazonFX does not independently scan or verify uploaded APKs.
             </p>
           )}
           <BotDemoSetupGuide bot={selected} />
@@ -652,7 +601,7 @@ export function BotsStorefront() {
             <summary>Compatibility & full specifications</summary>
             <div className="bot-technical-content">
               <div className="bot-details-facts">
-                <div><span>Price and renewal</span><strong>{formatPrice(selected.monthly_price, selected.currency)} / month, manual renewal</strong></div>
+                <div><span>Download access</span><strong>{selected.package_available ? "Free for signed-in members" : "Package coming soon"}</strong></div>
                 <div><span>Platform compatibility</span><strong>{selected.platform_compatibility}</strong></div>
                 <div><span>Installation and delivery</span><strong>{selected.setup_information}</strong></div>
               </div>
@@ -666,7 +615,7 @@ export function BotsStorefront() {
             <summary className="bot-performance-heading"><Icon name="chart" size={17} /><div><h3>Performance evidence & methodology</h3><span>{getTestTypeLabel(selected.test_type)}</span></div></summary>
             <div className="bot-performance-content">
             {selected.test_type === "not_provided" ? (
-              <p>No performance test evidence has been published for this bot. Ask the administrator for supporting information before purchasing.</p>
+              <p>No performance test evidence has been published for this bot. Ask the administrator for supporting information before downloading or using it.</p>
             ) : (
               <>
                 <dl>
@@ -684,7 +633,7 @@ export function BotsStorefront() {
         </section>
       )}
 
-      <p className="bots-disclaimer">Subscriptions are manually renewed monthly; a completed payment grants one month of download access. An Expert Advisor file does not run on the MT5 phone app; use only the verified platform/setup instructions provided by the administrator. Trading involves substantial risk.</p>
+      <p className="bots-disclaimer">Downloads are free for signed-in members. An Expert Advisor file does not run on the MT5 phone app; use only the verified platform/setup instructions provided by the administrator. Trading involves substantial risk.</p>
     </section>
   );
 }

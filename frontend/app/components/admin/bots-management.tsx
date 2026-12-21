@@ -43,7 +43,7 @@ type VideoDraft = Pick<BotDemoVideo, "title" | "description" | "video_url">;
 const EMPTY_FORM: BotForm = {
   name: "",
   description: "",
-  monthly_price: "100",
+  monthly_price: "0",
   platform_compatibility: "MT5 compatibility to be confirmed",
   setup_information: "Setup instructions to be confirmed.",
   specifications: "Specifications pending administrator review.",
@@ -327,7 +327,7 @@ export function BotsManagement() {
       setForms((current) => ({ ...current, [bot.id]: toForm(bot) }));
       setCreateForm(EMPTY_FORM);
       setCreating(false);
-      setNotice(`${bot.name} listing created. Upload its setup package before offering purchase.`);
+      setNotice(`${bot.name} listing created. Upload its package before members can download it.`);
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Could not create bot listing.");
     } finally {
@@ -362,7 +362,7 @@ export function BotsManagement() {
       setBots((current) => current.map((item) => item.id === bot.id
         ? { ...item, package_file_name: result.package_file_name ?? null }
         : item));
-      setNotice(`${result.package_file_name} uploaded. Members can purchase after Paystack is configured.`);
+      setNotice(`${result.package_file_name} uploaded. Signed-in members can download it when the listing is published.`);
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "Could not upload the bot package.");
     } finally {
@@ -434,7 +434,7 @@ export function BotsManagement() {
     return (
       <div className="bots-admin-fields">
         <label>Product name<input value={form.name} onChange={(event) => onChange("name", event.target.value)} minLength={2} maxLength={120} required /></label>
-        <label>Monthly price (USD)<input type="number" value={form.monthly_price} onChange={(event) => onChange("monthly_price", event.target.value)} min="0" max="99999999.99" step="0.01" required /></label>
+        <label>Legacy monthly price (USD; no longer charged)<input type="number" value={form.monthly_price} onChange={(event) => onChange("monthly_price", event.target.value)} min="0" max="99999999.99" step="0.01" required /></label>
         <label className="wide">Description<textarea value={form.description} onChange={(event) => onChange("description", event.target.value)} maxLength={2000} rows={3} required /></label>
         <label>Platform compatibility<input value={form.platform_compatibility} onChange={(event) => onChange("platform_compatibility", event.target.value)} maxLength={255} required /></label>
         <label>Setup and delivery details<textarea value={form.setup_information} onChange={(event) => onChange("setup_information", event.target.value)} maxLength={2000} rows={2} required /></label>
@@ -462,12 +462,12 @@ export function BotsManagement() {
         <div>
           <span className="eyebrow dark-eyebrow">PRODUCT MANAGEMENT</span>
           <h1>Bots storefront</h1>
-          <p>Add products, edit verified specifications, upload bot packages and demo videos, and choose which listings members see. Prices are monthly USD.</p>
+          <p>Add bot listings, upload packages and demo videos, and choose which listings members see. Published packages are free for signed-in members.</p>
         </div>
       </header>
 
       <div className="bots-admin-notice">
-        Purchases use manual one-month renewals through Paystack.         Upload only reviewed bot packages and setup videos. Videos may be MP4 or WebM up to 100 MB. Publish performance evidence and assumptions accurately; the disclosure is not an independent audit or a profit guarantee.
+        Upload only reviewed bot packages and setup videos. Videos may be MP4 or WebM up to 100 MB. Package files use temporary local storage and may need to be uploaded again after an API restart or redeploy. Publish performance evidence and assumptions accurately; the disclosure is not an independent audit or a profit guarantee.
       </div>
       {error && <p className="admin-message error" role="alert">{error}</p>}
       {notice && <p className="admin-message success" role="status">{notice}</p>}
@@ -497,7 +497,7 @@ export function BotsManagement() {
               </div>
               {formFields(form, (field, value) => updateForm(bot.id, field, value))}
               <label className="bots-package-upload">
-                <span>Setup package (APK, MT4/MT5, or ZIP; up to 25 MB) {bot.package_file_name ? <strong>Current: {bot.package_file_name}</strong> : <strong>Not uploaded — purchases disabled</strong>}</span>
+                <span>Setup package (APK, MT4/MT5, or ZIP; up to 25 MB) {bot.package_file_name ? <strong>Current: {bot.package_file_name}</strong> : <strong>Not uploaded — downloads unavailable</strong>}</span>
                 <span>Upload only reviewed builds. APK format is checked; publisher signature and app safety are not independently verified here.</span>
                 <input
                   type="file"
@@ -530,7 +530,7 @@ export function BotsManagement() {
                 )}
               </label>
               <div className="bots-admin-card-footer">
-                <span>Checkout requires a package file and Paystack configuration.</span>
+                <span>Signed-in members can download this package for free once it is uploaded and the listing is published.</span>
                 <button className="primary-button" type="submit" disabled={busyBotId !== null}>{busyBotId === bot.id ? "Saving…" : "Save listing"}</button>
               </div>
             </form>
