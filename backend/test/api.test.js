@@ -44,6 +44,57 @@ test("health endpoint responds without requiring a database", async () => {
   assert.match(response.headers.get("content-security-policy") ?? "", /frame-src 'self' https:\/\/www\.youtube-nocookie\.com https:\/\/player\.vimeo\.com/);
 });
 
+test("admin student listings return user and enrollment data", async () => {
+  const originalExecute = pool.execute;
+  const adminToken = createAccessToken({ id: 42, token_version: 0 });
+  pool.execute = async (query) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: 42,
+        name: "Test admin",
+        email: "admin@example.com",
+        role: "admin",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("FROM users u")) {
+      assert.match(sql, /LEFT JOIN \(/);
+      assert.doesNotMatch(sql, /GROUP BY u\.id/);
+      return [[{
+        id: 7,
+        name: "Test member",
+        email: "member@example.com",
+        role: "member",
+        status: "active",
+        created_at: "2026-12-01 00:00:00",
+        last_login_at: null,
+        enrolled_courses: 2,
+        completed_courses: 1,
+      }], []];
+    }
+    if (sql.includes("SELECT COUNT(*) as total FROM users WHERE 1=1")) {
+      return [[{ total: 1 }], []];
+    }
+    throw new Error(`Unexpected admin student query: ${sql}`);
+  };
+
+  try {
+    const response = await fetch(`${baseUrl}/api/admin-students?page=1&limit=100`, {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.students[0].id, 7);
+    assert.equal(result.students[0].enrolled_courses, 2);
+    assert.equal(result.students[0].completed_courses, 1);
+    assert.deepEqual(result.pagination, { page: 1, limit: 100, total: 1, pages: 1 });
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test("admin-uploaded bot demo videos support authenticated native playback and byte ranges", async () => {
   const originalExecute = pool.execute;
   const videoBytes = Buffer.alloc(12);

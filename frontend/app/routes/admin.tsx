@@ -133,6 +133,10 @@ function formatPaymentTotals(totals: Array<{ currency: string; amount: number | 
   }).format(Number(amount))).join(" · ");
 }
 
+function failedRequestLabel(label: string, response: Response) {
+  return `${label} (HTTP ${response.status})`;
+}
+
 export default function AdminDashboard() {
   const [account, setAccount] = useState<Account | null>(null);
 
@@ -178,7 +182,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
       if (statsRes.ok) {
         const data = await statsRes.json() as AdminStats;
         setStats(data);
-      } else failedRequests.push("overview metrics");
+      } else failedRequests.push(failedRequestLabel("overview metrics", statsRes));
 
       const studentsRes = await fetch(`${API_URL}/api/admin-students?page=1&limit=100`, {
         credentials: "include",
@@ -199,7 +203,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
         })));
         setStudentPage(data.pagination?.page ?? 1);
         setStudentPages(data.pagination?.pages ?? 1);
-      } else failedRequests.push("users");
+      } else failedRequests.push(failedRequestLabel("users", studentsRes));
 
       const coursesRes = await fetch(`${API_URL}/api/admin/courses`, {
         credentials: "include",
@@ -218,7 +222,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
           enrollment_count: Number(course.enrollments ?? 0),
         }));
         setCourses(availableCourses);
-      } else failedRequests.push("courses");
+      } else failedRequests.push(failedRequestLabel("courses", coursesRes));
 
       const activityRes = await fetch(`${API_URL}/api/admin-dashboard/recent-activity`, {
         credentials: "include",
@@ -227,7 +231,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
       if (activityRes.ok) {
         const data = await activityRes.json() as { enrollments?: Activity[] };
         setActivities(data.enrollments || []);
-      } else failedRequests.push("recent activity");
+      } else failedRequests.push(failedRequestLabel("recent activity", activityRes));
 
       setDataError(failedRequests.length
         ? `Some admin data could not be loaded: ${failedRequests.join(", ")}. Refresh to try again.`

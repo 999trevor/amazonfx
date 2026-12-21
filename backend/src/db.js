@@ -73,7 +73,18 @@ const requiredTables = [
 ];
 
 const requiredColumns = {
-  users: ["id", "name", "email", "password_hash", "role", "status", "token_version"],
+  users: [
+    "id",
+    "name",
+    "email",
+    "password_hash",
+    "role",
+    "status",
+    "token_version",
+    "created_at",
+    "last_login_at",
+    "updated_at",
+  ],
   bot_products: [
     "id",
     "slug",

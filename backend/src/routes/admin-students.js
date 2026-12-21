@@ -28,10 +28,16 @@ router.get("/", async (req, res, next) => {
         u.status,
         u.created_at,
         u.last_login_at,
-        COUNT(DISTINCT ce.course_id) as enrolled_courses,
-        SUM(CASE WHEN ce.completed_at IS NOT NULL THEN 1 ELSE 0 END) as completed_courses
+        COALESCE(enrollment_counts.enrolled_courses, 0) as enrolled_courses,
+        COALESCE(enrollment_counts.completed_courses, 0) as completed_courses
       FROM users u
-      LEFT JOIN course_enrollments ce ON u.id = ce.user_id
+      LEFT JOIN (
+        SELECT user_id,
+               COUNT(DISTINCT course_id) as enrolled_courses,
+               SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END) as completed_courses
+        FROM course_enrollments
+        GROUP BY user_id
+      ) enrollment_counts ON u.id = enrollment_counts.user_id
       WHERE 1=1
     `;
     
@@ -52,7 +58,7 @@ router.get("/", async (req, res, next) => {
       params.push(role);
     }
     
-    query += ` GROUP BY u.id ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`;
+    query += ` ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`;
     params.push(pagination.limit, pagination.offset);
     
     const [students] = await pool.execute(query, params);
