@@ -27,7 +27,7 @@ router.get("/posts", requireUser, requireAdmin, async (req, res, next) => {
     if (status === "rejected") statusFilter = "AND p.moderation_status = 'rejected'";
     if (status === "reported") statusFilter = "AND p.is_reported = TRUE";
 
-    const [posts] = await pool.execute(
+    const [posts] = await pool.query(
       `SELECT 
         p.id, p.user_id, p.content, p.post_type, p.image_url,
         p.is_approved, p.is_pinned, p.is_reported, p.report_count,
@@ -328,7 +328,7 @@ router.get("/reported-posts", requireUser, requireAdmin, async (req, res, next) 
   try {
     const { limit = 20, offset = 0 } = req.query;
 
-    const [reports] = await pool.execute(
+    const [reports] = await pool.query(
       `SELECT 
         p.id, p.content, p.post_type, p.created_at, p.report_count, p.is_reported,
         u.name as user_name, u.email as user_email,
@@ -380,7 +380,7 @@ router.get("/moderation-log", requireUser, requireAdmin, async (req, res, next) 
   try {
     const { limit = 50, offset = 0 } = req.query;
 
-    const [logs] = await pool.execute(
+    const [logs] = await pool.query(
       `SELECT 
         l.id, l.post_id, l.action, l.reason, l.created_at,
         a.name as admin_name,

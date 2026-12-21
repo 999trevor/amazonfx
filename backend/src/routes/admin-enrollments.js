@@ -44,7 +44,7 @@ router.get("/course/:courseId", async (req, res, next) => {
     query += ` ORDER BY ce.enrolled_at DESC LIMIT ? OFFSET ?`;
     params.push(parseInt(limit), offset);
 
-    const [enrollments] = await pool.execute(query, params);
+    const [enrollments] = await pool.query(query, params);
 
     // Get total count
     let countQuery = `
@@ -346,7 +346,7 @@ router.get("/pending", async (req, res, next) => {
     const { page = 1, limit = 50 } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    const [pendingEnrollments] = await pool.execute(
+    const [pendingEnrollments] = await pool.query(
       `SELECT 
         ce.user_id, ce.course_id, ce.payment_status, ce.payment_amount,
         ce.enrolled_at, u.name, u.email, c.title as course_title
@@ -386,7 +386,7 @@ router.get("/ready-for-certificates", async (req, res, next) => {
     const { page = 1, limit = 50 } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    const [readyForCerts] = await pool.execute(
+    const [readyForCerts] = await pool.query(
       `SELECT 
         ce.user_id, ce.course_id, ce.progress_percent, ce.completed_at,
         u.name, u.email, c.title as course_title
@@ -428,7 +428,7 @@ router.get("/overdue-assignments", async (req, res, next) => {
     const { page = 1, limit = 50 } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    const [overdueAssignments] = await pool.execute(
+    const [overdueAssignments] = await pool.query(
       `SELECT 
         a.id as assignment_id, a.title as assignment_title, c.title as course_title,
         ss.user_id, u.name as student_name, u.email as student_email,

@@ -98,7 +98,7 @@ router.get("/", async (req, res, next) => {
     query += ` GROUP BY c.id ORDER BY c.created_at DESC LIMIT ? OFFSET ?`;
     params.push(parseInt(limit), offset);
 
-    const [courses] = await pool.execute(query, params);
+    const [courses] = await pool.query(query, params);
 
     // Get total count
     let countQuery = `SELECT COUNT(*) as total FROM courses WHERE 1=1`;

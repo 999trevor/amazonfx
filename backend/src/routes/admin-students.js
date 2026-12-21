@@ -61,7 +61,7 @@ router.get("/", async (req, res, next) => {
     query += ` ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`;
     params.push(pagination.limit, pagination.offset);
     
-    const [students] = await pool.execute(query, params);
+    const [students] = await pool.query(query, params);
     
     // Get total count for pagination
     let countQuery = `SELECT COUNT(*) as total FROM users WHERE 1=1`;

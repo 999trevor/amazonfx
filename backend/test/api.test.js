@@ -46,6 +46,7 @@ test("health endpoint responds without requiring a database", async () => {
 
 test("admin student listings return user and enrollment data", async () => {
   const originalExecute = pool.execute;
+  const originalQuery = pool.query;
   const adminToken = createAccessToken({ id: 42, token_version: 0 });
   pool.execute = async (query) => {
     const sql = String(query);
@@ -59,25 +60,28 @@ test("admin student listings return user and enrollment data", async () => {
         token_version: 0,
       }], []];
     }
-    if (sql.includes("FROM users u")) {
-      assert.match(sql, /LEFT JOIN \(/);
-      assert.doesNotMatch(sql, /GROUP BY u\.id/);
-      return [[{
-        id: 7,
-        name: "Test member",
-        email: "member@example.com",
-        role: "member",
-        status: "active",
-        created_at: "2026-12-01 00:00:00",
-        last_login_at: null,
-        enrolled_courses: 2,
-        completed_courses: 1,
-      }], []];
-    }
     if (sql.includes("SELECT COUNT(*) as total FROM users WHERE 1=1")) {
       return [[{ total: 1 }], []];
     }
     throw new Error(`Unexpected admin student query: ${sql}`);
+  };
+  pool.query = async (query, params = []) => {
+    const sql = String(query);
+    assert.match(sql, /LEFT JOIN \(/);
+    assert.doesNotMatch(sql, /GROUP BY u\.id/);
+    assert.match(sql, /LIMIT \? OFFSET \?/);
+    assert.deepEqual(params, [100, 0]);
+    return [[{
+      id: 7,
+      name: "Test member",
+      email: "member@example.com",
+      role: "member",
+      status: "active",
+      created_at: "2026-12-01 00:00:00",
+      last_login_at: null,
+      enrolled_courses: 2,
+      completed_courses: 1,
+    }], []];
   };
 
   try {
@@ -92,6 +96,7 @@ test("admin student listings return user and enrollment data", async () => {
     assert.deepEqual(result.pagination, { page: 1, limit: 100, total: 1, pages: 1 });
   } finally {
     pool.execute = originalExecute;
+    pool.query = originalQuery;
   }
 });
 
@@ -256,6 +261,7 @@ test("class meeting and recording links are limited to enrolled users", async ()
 
 test("public community endpoints hide rejected and unapproved posts while preserving approved legacy content", async () => {
   const originalExecute = pool.execute;
+  const originalQuery = pool.query;
   const storedPosts = new Map([
     [1, { id: 1, user_id: 8, content: "Approved post", is_reported: 0, is_approved: 1, moderation_status: "approved" }],
     [2, { id: 2, user_id: 8, content: "Rejected post", is_reported: 0, is_approved: 0, moderation_status: "rejected" }],
@@ -270,9 +276,6 @@ test("public community endpoints hide rejected and unapproved posts while preser
 
   pool.execute = async (query, params = []) => {
     const sql = String(query);
-    if (sql.includes("FROM posts p") && sql.includes("p.moderation_notes")) {
-      return [[...storedPosts.values()], []];
-    }
     if (sql.includes("SELECT COUNT(*) as total FROM posts p")) return [[{ total: 4 }], []];
     if (sql.includes("FROM posts p")) {
       assert.match(sql, /COALESCE\(p\.is_reported, FALSE\) = FALSE/);
@@ -306,6 +309,14 @@ test("public community endpoints hide rejected and unapproved posts while preser
     }
     if (sql.includes("FROM post_moderation_log")) return [[], []];
     if (sql.includes("INSERT INTO post_moderation_log")) return [{ affectedRows: 1 }, []];
+    throw new Error(`Unexpected visibility test query: ${sql}`);
+  };
+  pool.query = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM posts p") && sql.includes("p.moderation_notes")) {
+      assert.deepEqual(params, [20, 0]);
+      return [[...storedPosts.values()], []];
+    }
     throw new Error(`Unexpected visibility test query: ${sql}`);
   };
 
@@ -349,6 +360,7 @@ test("public community endpoints hide rejected and unapproved posts while preser
     assert.equal((await adminResponse.json()).posts.length, 4);
   } finally {
     pool.execute = originalExecute;
+    pool.query = originalQuery;
   }
 });
 
