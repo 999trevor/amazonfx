@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
 import { getAuthHeaders } from "../../lib/auth-utils";
+import { authenticatedFetch as fetch } from "../../lib/auth-utils";
 
 interface ClassResource {
   id: number;

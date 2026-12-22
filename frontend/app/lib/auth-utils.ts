@@ -89,6 +89,19 @@ export function getAuthHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+export function authenticatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const authHeaders = getAuthHeaders();
+  if (!headers.has("Authorization") && authHeaders.Authorization) {
+    headers.set("Authorization", authHeaders.Authorization);
+  }
+  return fetch(input, {
+    ...init,
+    credentials: init.credentials ?? "include",
+    headers,
+  });
+}
+
 /**
  * Store auth token
  */
