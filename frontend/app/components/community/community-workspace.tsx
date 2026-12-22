@@ -3,6 +3,7 @@ import { CommunityFeed } from "./community-feed";
 import { DirectMessages } from "./direct-messages";
 import { NotificationCenter } from "./notification-center";
 import { TradingRoomsPanel, type RoomCategory, type TrendingThread } from "./trading-rooms";
+import { LiveChat, type CommunityChatPresence } from "./live-chat";
 import { API_URL } from "../../lib/api";
 import { authenticatedFetch } from "../../lib/auth-utils";
 import { BrandMark } from "../ui/brand-mark";
@@ -33,6 +34,7 @@ export function CommunityWorkspace() {
   const [focusedThreadId, setFocusedThreadId] = useState<number | null>(null);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [onlineMembers, setOnlineMembers] = useState<CommunityChatPresence | null>(null);
   const [trending, setTrending] = useState<TrendingThread[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
   const [trendingError, setTrendingError] = useState("");
@@ -126,13 +128,7 @@ export function CommunityWorkspace() {
         </header>
         <div className="community-main-content">
           {section === "home" && <CommunityFeed />}
-          {section === "global" && (
-            <section className="community-placeholder">
-              <span className="community-placeholder-icon"><Icon name="message" size={23} /></span>
-              <h2>Global chat isn’t available yet</h2>
-              <p>There is no global real-time chat service connected. This space will stay empty until one is implemented.</p>
-            </section>
-          )}
+          {section === "global" && <LiveChat onPresenceChange={setOnlineMembers} />}
           {section === "rooms" && (
             <TradingRoomsPanel
               category={activeRoom}
@@ -160,14 +156,32 @@ export function CommunityWorkspace() {
           <div className="community-side-heading">
             <div>
               <span className="community-kicker">PRESENCE</span>
-              <h2>Online traders</h2>
+              <h2>Traders in chat</h2>
             </div>
-            <span className="community-live-label">NOT LIVE</span>
+            <span className={`community-live-label${onlineMembers !== null ? " is-live" : ""}`}>
+              {onlineMembers === null ? "NOT LIVE" : `${onlineMembers.online_count} ONLINE`}
+            </span>
           </div>
           <div className="community-empty-side">
-            <span className="community-presence-icon"><Icon name="users" size={18} /></span>
-            <p>Live presence isn’t available yet.</p>
-            <small>No online status is being simulated.</small>
+            {onlineMembers?.members.length ? (
+              <div className="community-online-list">
+                {onlineMembers.members.slice(0, 12).map((publicId) => (
+                  <div className="community-online-member" key={publicId}>
+                    <span className="community-online-dot" />
+                    <span>{publicId}</span>
+                  </div>
+                ))}
+                {onlineMembers.online_count > onlineMembers.members.length && (
+                  <small>{onlineMembers.online_count - 12} more traders online</small>
+                )}
+              </div>
+            ) : (
+              <>
+                <span className="community-presence-icon"><Icon name="users" size={18} /></span>
+                <p>{onlineMembers === null ? "Live presence isn’t available yet." : "No traders are in live chat right now."}</p>
+                <small>Only anonymous FX IDs appear here.</small>
+              </>
+            )}
           </div>
         </section>
 
@@ -217,9 +231,9 @@ export function CommunityWorkspace() {
         </section>
 
         <section className="community-side-card community-live-card">
-          <span className="community-kicker">CHAT STATUS</span>
-          <h2>Messages refresh while open</h2>
-          <p>Private messages use the existing service and refresh periodically. They are not real-time yet.</p>
+          <span className="community-kicker">PRIVATE CHAT STATUS</span>
+          <h2>Private messages</h2>
+          <p>One-to-one messages continue using the existing private messaging service.</p>
         </section>
       </aside>
     </section>

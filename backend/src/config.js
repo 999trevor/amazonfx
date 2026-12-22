@@ -93,6 +93,7 @@ export const config = Object.freeze({
   twelveDataApiKey: process.env.TWELVE_DATA_API_KEY ?? "",
   paystackPublicKey: process.env.PAYSTACK_PUBLIC_KEY ?? "",
   jwtSecret,
+  redisUrl: process.env.REDIS_URL ?? "",
   paystackSecretKey: process.env.PAYSTACK_SECRET_KEY ?? "",
   paystackSupportedCurrencies: parsePaystackSupportedCurrencies(
     process.env.PAYSTACK_SUPPORTED_CURRENCIES ?? "",

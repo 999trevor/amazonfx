@@ -19,6 +19,7 @@ const requiredTables = [
   "class_resources",
   "community_guidelines_acceptance",
   "community_health",
+  "community_chat_messages",
   "content_recommendations",
   "courses",
   "course_enrollments",
@@ -174,6 +175,7 @@ const requiredColumns = {
   posts: ["id", "user_id", "content", "moderation_status", "report_count"],
   discussion_threads: ["id", "title", "category", "created_by"],
   discussion_replies: ["id", "thread_id", "user_id", "content"],
+  community_chat_messages: ["id", "room_id", "sender_id", "content", "moderation_status", "created_at"],
   notifications: ["id", "user_id", "actor_id", "type", "related_id", "related_type", "title", "message", "is_read", "created_at", "read_at"],
   user_notification_preferences: [
     "user_id",

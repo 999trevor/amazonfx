@@ -49,7 +49,7 @@ export async function checkUserAuth(req, res, next) {
   }
 }
 
-async function getActiveSessionUser(token) {
+export async function getActiveSessionUser(token) {
   const payload = jwt.verify(token, config.jwtSecret, {
     algorithms: ["HS256"],
     issuer: "amazonfx-api",

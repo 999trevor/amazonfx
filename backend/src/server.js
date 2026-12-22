@@ -1,9 +1,16 @@
+import { createServer } from "node:http";
 import { app } from "./app.js";
 import { config } from "./config.js";
 import { checkDatabase, pool } from "./db.js";
+import { attachCommunityChat, closeCommunityChat } from "./community-chat.js";
 
-const server = app.listen(config.port, () => {
+const server = createServer(app);
+server.listen(config.port, () => {
   console.info(`AmazonFX API listening on http://localhost:${config.port}`);
+});
+
+void attachCommunityChat(server).catch((error) => {
+  console.error("Community real-time chat could not be initialized:", error);
 });
 
 let shuttingDown = false;
@@ -17,6 +24,13 @@ async function shutdown(signal, exitCode = 0) {
     process.exit(1);
   }, 10_000);
   timeout.unref();
+
+  try {
+    await closeCommunityChat();
+  } catch (shutdownError) {
+    console.error("Could not close the Community chat transport cleanly:", shutdownError);
+    exitCode = 1;
+  }
 
   server.close(async (error) => {
     try {

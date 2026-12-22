@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireUser } from "../auth.js";
+import { publishChatMessageRemoval } from "../community-chat.js";
 
 const router = Router();
 
@@ -64,9 +65,10 @@ router.get("/reports", requireUser, async (req, res, next) => {
 router.post("/reports", requireUser, async (req, res, next) => {
   try {
     const { reportable_type, reportable_id, reason, description } = req.body;
+    let reportableId = reportable_id;
 
     // Validate enum values
-    const validTypes = ['post', 'comment', 'user', 'thread', 'reply', 'message'];
+    const validTypes = ['post', 'comment', 'user', 'thread', 'reply', 'message', 'chat_message'];
     const validReasons = ['spam', 'misleading', 'inappropriate', 'scam', 'harassment', 'other'];
 
     if (!validTypes.includes(reportable_type)) {
@@ -77,11 +79,33 @@ router.post("/reports", requireUser, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid reason" });
     }
 
+    if (reportable_type === "chat_message") {
+      const messageId = typeof reportable_id === "number" && Number.isSafeInteger(reportable_id)
+        ? String(reportable_id)
+        : reportable_id;
+      if (
+        typeof messageId !== "string" ||
+        !/^[1-9]\d{0,19}$/.test(messageId) ||
+        BigInt(messageId) > 18_446_744_073_709_551_615n
+      ) {
+        return res.status(400).json({ error: "Invalid chat message ID." });
+      }
+      const [[message]] = await pool.execute(
+        "SELECT id, sender_id FROM community_chat_messages WHERE id = ? AND moderation_status = 'approved'",
+        [messageId],
+      );
+      if (!message) return res.status(404).json({ error: "Reported chat message not found." });
+      if (String(message.sender_id) === String(req.user.id)) {
+        return res.status(400).json({ error: "You cannot report your own chat message." });
+      }
+      reportableId = messageId;
+    }
+
     // Check for duplicate reports from same user
     const [existing] = await pool.execute(
       `SELECT id FROM moderation_reports 
        WHERE reportable_type = ? AND reportable_id = ? AND reported_by = ? AND status IN ('pending', 'reviewing')`,
-      [reportable_type, reportable_id, req.user.id]
+      [reportable_type, reportableId, req.user.id]
     );
 
     if (existing.length > 0) {
@@ -91,7 +115,7 @@ router.post("/reports", requireUser, async (req, res, next) => {
     const [result] = await pool.execute(
       `INSERT INTO moderation_reports (reportable_type, reportable_id, reported_by, reason, description)
        VALUES (?, ?, ?, ?, ?)`,
-      [reportable_type, reportable_id, req.user.id, reason, description || null]
+      [reportable_type, reportableId, req.user.id, reason, description || null]
     );
 
     res.json({
@@ -184,6 +208,7 @@ router.post("/reports/:id/review", requireUser, async (req, res, next) => {
       thread: ["discussion_threads", "created_by"],
       reply: ["discussion_replies", "user_id"],
       message: ["direct_messages", "sender_id"],
+      chat_message: ["community_chat_messages", "sender_id"],
     };
     const target = targets[report.reportable_type];
     if (!target) {
@@ -210,6 +235,12 @@ router.post("/reports/:id/review", requireUser, async (req, res, next) => {
           [report.reportable_id],
         );
       } else if (["comment", "thread", "reply"].includes(report.reportable_type)) {
+        auditAction = "content_hidden";
+      } else if (report.reportable_type === "chat_message") {
+        await connection.execute(
+          "UPDATE community_chat_messages SET moderation_status = 'hidden' WHERE id = ?",
+          [report.reportable_id],
+        );
         auditAction = "content_hidden";
       } else {
         await connection.rollback();
@@ -268,6 +299,12 @@ router.post("/reports/:id/review", requireUser, async (req, res, next) => {
     await connection.commit();
     transactionStarted = false;
 
+    if (
+      report.reportable_type === "chat_message" &&
+      ["hide", "delete"].includes(action_taken)
+    ) {
+      publishChatMessageRemoval(report.reportable_id);
+    }
     res.json({ success: true, message: "Report reviewed" });
   } catch (error) {
     if (transactionStarted && connection) {

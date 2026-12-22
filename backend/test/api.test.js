@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import bcrypt from "bcryptjs";
 import { OAuth2Client } from "google-auth-library";
+import { io as createSocketClient } from "socket.io-client";
 import { mkdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
@@ -13,6 +14,7 @@ const { app } = await import("../src/app.js");
 const { createAccessToken } = await import("../src/auth.js");
 const { config } = await import("../src/config.js");
 const { pool } = await import("../src/db.js");
+const { attachCommunityChat, closeCommunityChat } = await import("../src/community-chat.js");
 let server;
 let baseUrl;
 
@@ -25,9 +27,11 @@ before(async () => {
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   baseUrl = `http://127.0.0.1:${address.port}`;
+  await attachCommunityChat(server, { allowSingleInstance: true, useRedis: false });
 });
 
 after(async () => {
+  await closeCommunityChat();
   if (server?.listening) {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
@@ -151,6 +155,268 @@ test("Community reads require an active session and continue to serve authentica
   } finally {
     pool.execute = originalExecute;
     pool.query = originalQuery;
+  }
+});
+
+test("live Community chat authenticates sockets, persists messages, and exposes only public IDs", async () => {
+  const originalExecute = pool.execute;
+  const originalQuery = pool.query;
+  const originalGetConnection = pool.getConnection;
+  const memberId = 84;
+  const memberPublicId = "FX-0123456789ABCDEF01234568";
+  const token = createAccessToken({ id: memberId, token_version: 0 });
+  const messages = [];
+  let accountStatus = "active";
+  let postingBanned = false;
+  let nextMessageId = 1;
+  let insertedReportCount = 0;
+
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      const id = Number(params[0]);
+      const isAdmin = id === 99;
+      return [[{
+        id,
+        public_id: isAdmin ? "FX-ADMIN-ANONYMOUS" : memberPublicId,
+        name: isAdmin ? "Private Admin Name" : "Private Chat Name",
+        email: isAdmin ? "private-admin@example.com" : "private-chat@example.com",
+        role: isAdmin ? "admin" : "member",
+        status: accountStatus,
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("SELECT role FROM users WHERE id = ?")) {
+      return [[{ role: Number(params[0]) === 99 ? "admin" : "member" }], []];
+    }
+    if (sql.includes("SELECT id, sender_id FROM community_chat_messages")) {
+      const id = String(params[0]);
+      return [[{ id, sender_id: id === "1" ? memberId : 85 }], []];
+    }
+    if (sql.includes("SELECT id FROM moderation_reports")) return [[], []];
+    if (sql.includes("INSERT INTO moderation_reports")) {
+      insertedReportCount += 1;
+      return [{ insertId: 500, affectedRows: 1 }, []];
+    }
+    if (sql.includes("FROM user_post_bans")) {
+      return [postingBanned ? [{ id: 1 }] : [], []];
+    }
+    if (sql.includes("INSERT INTO community_chat_messages")) {
+      const [roomId, senderId, content] = params;
+      const message = {
+        id: nextMessageId++,
+        room_id: roomId,
+        sender_id: senderId,
+        content,
+        moderation_status: "approved",
+        created_at: new Date().toISOString(),
+        sender_public_id: memberPublicId,
+      };
+      messages.push(message);
+      return [{ insertId: message.id, affectedRows: 1 }, []];
+    }
+    if (sql.includes("FROM community_chat_messages cm") && sql.includes("WHERE cm.id = ?")) {
+      const message = messages.find((candidate) => candidate.id === Number(params[0]));
+      return [message ? [{
+        id: message.id,
+        room_id: message.room_id,
+        content: message.content,
+        created_at: message.created_at,
+        sender_public_id: message.sender_public_id,
+      }] : [], []];
+    }
+    throw new Error(`Unexpected Community chat query: ${sql}`);
+  };
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (query, params = []) => {
+      const sql = String(query);
+      if (sql.includes("SELECT id, reportable_type, reportable_id, reason, status")) {
+        return [[{
+          id: 500,
+          reportable_type: "chat_message",
+          reportable_id: 2,
+          reason: "inappropriate",
+          status: "pending",
+        }], []];
+      }
+      if (sql.includes("SELECT id, sender_id AS target_user_id FROM community_chat_messages")) {
+        return [[{ id: Number(params[0]), target_user_id: 85 }], []];
+      }
+      if (sql.includes("UPDATE community_chat_messages SET moderation_status = 'hidden'")) {
+        const message = messages.find((candidate) => candidate.id === Number(params[0]));
+        if (message) message.moderation_status = "hidden";
+        return [{ affectedRows: 1 }, []];
+      }
+      if (sql.includes("UPDATE moderation_reports")) return [{ affectedRows: 1 }, []];
+      if (sql.includes("INSERT INTO moderation_audit_log")) return [{ affectedRows: 1 }, []];
+      throw new Error(`Unexpected Community moderation transaction query: ${sql}`);
+    },
+  });
+  pool.query = async (query, params = []) => {
+    const sql = String(query);
+    assert.match(sql, /cm\.moderation_status = 'approved'/);
+    const roomId = params[0];
+    const hasBeforeId = sql.includes("cm.id < ?");
+    const beforeId = hasBeforeId ? Number(params[1]) : Number.MAX_SAFE_INTEGER;
+    const limitIndex = hasBeforeId ? 2 : 1;
+    const limit = Number(params[limitIndex]);
+    const offset = Number(params[limitIndex + 1]);
+    const rows = messages
+      .filter((message) => message.room_id === roomId && message.id < beforeId)
+      .filter((message) => message.moderation_status !== "hidden")
+      .sort((first, second) => second.id - first.id)
+      .slice(offset, offset + limit)
+      .map(({ id, room_id, content, created_at, sender_public_id }) => ({
+        id,
+        room_id,
+        content,
+        created_at,
+        sender_public_id,
+      }));
+    return [rows, []];
+  };
+
+  let socket;
+  try {
+    const anonymousHistory = await fetch(`${baseUrl}/api/community/chat/global/messages`);
+    assert.equal(anonymousHistory.status, 401);
+    const authHeaders = { authorization: `Bearer ${token}` };
+    const statusResponse = await fetch(`${baseUrl}/api/community/chat/status`, { headers: authHeaders });
+    assert.equal(statusResponse.status, 200);
+    assert.deepEqual(await statusResponse.json(), { realtime_available: true });
+
+    const roomsResponse = await fetch(`${baseUrl}/api/community/chat/rooms`, { headers: authHeaders });
+    assert.equal(roomsResponse.status, 200);
+    assert.equal((await roomsResponse.json()).rooms.length, 6);
+
+    const invalidCursorResponse = await fetch(
+      `${baseUrl}/api/community/chat/global/messages?before_id=0`,
+      { headers: authHeaders },
+    );
+    assert.equal(invalidCursorResponse.status, 400);
+
+    const anonymousSocket = createSocketClient(baseUrl, {
+      path: "/api/community/socket.io",
+      transports: ["websocket"],
+      reconnection: false,
+    });
+    const connectionError = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Unauthenticated socket did not reject in time.")), 3000);
+      anonymousSocket.once("connect_error", (error) => {
+        clearTimeout(timeout);
+        resolve(error);
+      });
+    });
+    assert.equal(connectionError.data?.code, "AUTH_REQUIRED");
+    anonymousSocket.close();
+
+    socket = createSocketClient(baseUrl, {
+      path: "/api/community/socket.io",
+      auth: { token },
+      transports: ["websocket"],
+      reconnection: false,
+    });
+    const presencePromise = new Promise((resolve) => socket.once("presence:update", resolve));
+    await new Promise((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("connect_error", reject);
+    });
+    const presence = await presencePromise;
+    assert.deepEqual(presence, { members: [memberPublicId], online_count: 1 });
+
+    const join = await new Promise((resolve) => {
+      socket.emit("chat:join", { roomId: "global" }, resolve);
+    });
+    assert.equal(join.ok, true);
+
+    const broadcastPromise = new Promise((resolve) => socket.once("chat:message", resolve));
+    const sent = await new Promise((resolve) => {
+      socket.emit("chat:send", { roomId: "global", content: "  Anonymous room message  " }, resolve);
+    });
+    assert.equal(sent.ok, true);
+    assert.equal(sent.message.content, "Anonymous room message");
+    assert.equal(sent.message.sender_public_id, memberPublicId);
+    assert.equal("sender_id" in sent.message, false);
+    assert.equal("name" in sent.message, false);
+    assert.equal("email" in sent.message, false);
+    assert.deepEqual(await broadcastPromise, sent.message);
+
+    const historyResponse = await fetch(`${baseUrl}/api/community/chat/global/messages`, { headers: authHeaders });
+    assert.equal(historyResponse.status, 200);
+    const history = await historyResponse.json();
+    assert.equal(history.messages.length, 1);
+    assert.equal(history.messages[0].sender_public_id, memberPublicId);
+    messages.push({
+      id: 2,
+      room_id: "global",
+      sender_id: 85,
+      content: "Message awaiting moderation.",
+      moderation_status: "approved",
+      created_at: new Date().toISOString(),
+      sender_public_id: "FX-0123456789ABCDEF01234569",
+    });
+    nextMessageId = 3;
+
+    const ownReportResponse = await fetch(`${baseUrl}/api/moderation/reports`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        reportable_type: "chat_message",
+        reportable_id: 1,
+        reason: "inappropriate",
+      }),
+    });
+    assert.equal(ownReportResponse.status, 400);
+
+    const reportResponse = await fetch(`${baseUrl}/api/moderation/reports`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        reportable_type: "chat_message",
+        reportable_id: 2,
+        reason: "inappropriate",
+        description: "Please review this message.",
+      }),
+    });
+    assert.equal(reportResponse.status, 200);
+    assert.equal(insertedReportCount, 1);
+
+    const removalEventPromise = new Promise((resolve) => socket.once("chat:message_removed", resolve));
+    const reviewResponse = await fetch(`${baseUrl}/api/moderation/reports/500/review`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${createAccessToken({ id: 99, token_version: 0 })}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ action_taken: "hide" }),
+    });
+    assert.equal(reviewResponse.status, 200);
+    assert.deepEqual(await removalEventPromise, { id: "2" });
+    const hiddenHistoryResponse = await fetch(`${baseUrl}/api/community/chat/global/messages`, { headers: authHeaders });
+    assert.deepEqual((await hiddenHistoryResponse.json()).messages.map((message) => message.id), [1]);
+
+    postingBanned = true;
+    const banned = await new Promise((resolve) => {
+      socket.emit("chat:send", { roomId: "global", content: "Blocked message" }, resolve);
+    });
+    assert.equal(banned.code, "POSTING_BANNED");
+    assert.equal(messages.length, 2);
+
+    accountStatus = "suspended";
+    const inactive = await new Promise((resolve) => {
+      socket.emit("chat:send", { roomId: "global", content: "Inactive message" }, resolve);
+    });
+    assert.equal(inactive.code, "SESSION_INVALID");
+    assert.equal(messages.length, 2);
+  } finally {
+    socket?.close();
+    pool.execute = originalExecute;
+    pool.query = originalQuery;
+    pool.getConnection = originalGetConnection;
   }
 });
 
