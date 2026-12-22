@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { authenticatedFetch as fetch } from "../../lib/auth-utils";
 
 interface Post {
   id: number;

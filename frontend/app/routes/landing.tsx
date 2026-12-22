@@ -5,6 +5,7 @@ import { AuthDialog } from "../components/auth/auth-dialog";
 import { BrandMark } from "../components/ui/brand-mark";
 import { Icon } from "../components/ui/icon";
 import { API_URL } from "../lib/api";
+import { getAuthHeaders } from "../lib/auth-utils";
 import type { Account } from "../types";
 
 const learningPaths = [
@@ -146,6 +147,7 @@ export default function Landing() {
       try {
         const response = await fetch(`${API_URL}/api/auth/me`, { 
           credentials: "include", 
+          headers: getAuthHeaders(),
           signal: controller.signal 
         });
         

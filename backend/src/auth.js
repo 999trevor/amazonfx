@@ -29,7 +29,7 @@ export async function checkUserAuth(req, res, next) {
   const bearerToken = authorization?.startsWith("Bearer ")
     ? authorization.slice("Bearer ".length).trim()
     : undefined;
-  const token = req.cookies?.afx_session ?? bearerToken;
+  const token = bearerToken ?? req.cookies?.afx_session;
   
   try {
     const user = token ? await getActiveSessionUser(token) : null;
@@ -91,7 +91,7 @@ async function authenticateUser(req, res, next, optional = false) {
   const bearerToken = authorization?.startsWith("Bearer ")
     ? authorization.slice("Bearer ".length).trim()
     : undefined;
-  const token = req.cookies?.afx_session ?? bearerToken;
+  const token = bearerToken ?? req.cookies?.afx_session;
   if (!token) {
     if (optional) {
       next();

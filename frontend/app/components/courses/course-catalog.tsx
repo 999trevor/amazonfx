@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_URL } from "../../lib/api";
-import { getAuthHeaders } from "../../lib/auth-utils";
+import { authenticatedFetch as fetch, getAuthHeaders } from "../../lib/auth-utils";
 
 interface Course {
   id: number;

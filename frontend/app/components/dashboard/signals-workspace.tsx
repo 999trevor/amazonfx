@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
+import { authenticatedFetch as fetch } from "../../lib/auth-utils";
 
 type SignalStatus = "active" | "tp_hit" | "sl_hit" | "closed" | "cancelled";
 type SignalFilter = "all" | "active" | "closed";

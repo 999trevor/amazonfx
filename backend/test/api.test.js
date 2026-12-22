@@ -1599,6 +1599,37 @@ test("authentication database errors fail closed", async () => {
   }
 });
 
+test("a valid bearer token takes precedence over a stale session cookie", async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async (query, params = []) => {
+    assert.match(String(query), /FROM users WHERE id = \? LIMIT 1/);
+    assert.equal(params[0], "42");
+    return [[{
+      id: 42,
+      public_id: "FX-0123456789ABCDEF01234567",
+      name: "Active Member",
+      email: "active@example.com",
+      role: "member",
+      status: "active",
+      token_version: 0,
+    }], []];
+  };
+  const token = createAccessToken({ id: 42, token_version: 0 });
+
+  try {
+    const response = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        cookie: "afx_session=stale-invalid-token",
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.id, 42);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test("registration rejects passwords beyond bcrypt's supported byte length", async () => {
   const response = await fetch(`${baseUrl}/api/auth/register`, {
     method: "POST",

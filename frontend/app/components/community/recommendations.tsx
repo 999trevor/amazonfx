@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface UserRecommendation {
   id: number;
@@ -35,13 +36,12 @@ export function Recommendations() {
 
   async function fetchRecommendations() {
     try {
-      const token = localStorage.getItem("token");
       const [userRes, contentRes] = await Promise.all([
         sessionFetch(`${API_URL}/api/analytics/recommendations/users`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeaders(),
         }),
         sessionFetch(`${API_URL}/api/analytics/recommendations/content`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeaders(),
         }),
       ]);
 
@@ -58,7 +58,6 @@ export function Recommendations() {
 
   async function trackClick(type: "user" | "content", id: number) {
     try {
-      const token = localStorage.getItem("token");
       const endpoint =
         type === "user"
           ? `${API_URL}/api/analytics/recommendations/users/${id}/click`
@@ -66,7 +65,7 @@ export function Recommendations() {
 
       await sessionFetch(endpoint, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
     } catch (error) {
       console.error("Error tracking click:", error);

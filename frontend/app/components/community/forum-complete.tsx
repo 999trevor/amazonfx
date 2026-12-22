@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { API_URL } from "../../lib/api";
+import { authenticatedFetch as fetch } from "../../lib/auth-utils";
 
 interface Thread {
   id: number;
