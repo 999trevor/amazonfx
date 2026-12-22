@@ -46,8 +46,10 @@ router.get("/", requireUser, async (req, res, next) => {
         n.id,
         n.user_id,
         n.actor_id,
-        COALESCE(u.name, 'System') as actor_name,
-        COALESCE(u.avatar_url, NULL) as actor_avatar,
+        CASE WHEN n.type = 'message' THEN COALESCE(u.public_id, 'Member')
+             ELSE COALESCE(u.name, 'System') END as actor_name,
+        CASE WHEN n.type = 'message' THEN NULL
+             ELSE u.avatar_url END as actor_avatar,
         n.type,
         n.related_id,
         n.related_type,

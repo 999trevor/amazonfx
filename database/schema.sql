@@ -6,6 +6,7 @@ USE amazonfx;
 
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id VARCHAR(27) NOT NULL,
   name VARCHAR(80) NOT NULL,
   email VARCHAR(254) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
+  UNIQUE KEY uq_users_public_id (public_id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_password_reset_token_hash (password_reset_token_hash)
 ) ENGINE=InnoDB;

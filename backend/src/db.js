@@ -75,6 +75,7 @@ const requiredTables = [
 const requiredColumns = {
   users: [
     "id",
+    "public_id",
     "name",
     "email",
     "password_hash",

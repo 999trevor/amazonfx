@@ -232,10 +232,10 @@ function DashboardContent({
                 onEditProfile={() => setProfileOpen(true)}
               />
               <div className="page-content">
-                {active === "Overview" && account && <Overview onSelect={setActive} currentUserId={account.id} widgets={widgets} />}
+                {active === "Overview" && account && <Overview onSelect={setActive} widgets={widgets} />}
                 {active === "Classes" && <ModulePage name="Classes" onSelect={setActive}><AdvancedClasses /></ModulePage>}
                 {active === "Courses" && <CourseCatalog />}
-                {active === "Community" && account && <CommunityWorkspace currentUserId={account.id} />}
+                {active === "Community" && account && <CommunityWorkspace />}
                 {active === "Notifications" && <NotificationCenter />}
                 {active === "My Learning" && <MyLearning />}
                 {active === "Trading journal" && <TradingJournal />}

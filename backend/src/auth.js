@@ -65,7 +65,7 @@ async function getActiveSessionUser(token) {
   }
 
   const [users] = await pool.execute(
-    "SELECT id, name, email, role, status, token_version FROM users WHERE id = ? LIMIT 1",
+    "SELECT id, public_id, name, email, role, status, token_version FROM users WHERE id = ? LIMIT 1",
     [payload.sub],
   );
   const user = users[0];
@@ -79,6 +79,7 @@ async function getActiveSessionUser(token) {
 
   return {
     id: user.id,
+    public_id: user.public_id,
     name: user.name,
     email: user.email,
     role: user.role,

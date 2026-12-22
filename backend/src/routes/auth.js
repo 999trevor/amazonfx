@@ -54,6 +54,10 @@ const authLimiter = rateLimit({
   message: { error: "Too many sign-in attempts. Please try again later." },
 });
 
+function generatePublicId() {
+  return `FX-${crypto.randomBytes(12).toString("hex").toUpperCase()}`;
+}
+
 router.post("/register", authLimiter, async (req, res, next) => {
   const parsed = registrationSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -66,11 +70,12 @@ router.post("/register", authLimiter, async (req, res, next) => {
   try {
     const { name, email, password } = parsed.data;
     const passwordHash = await bcrypt.hash(password, 12);
+    const publicId = generatePublicId();
     const [result] = await pool.execute(
-      "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
-      [name, email, passwordHash],
+      "INSERT INTO users (public_id, name, email, password_hash) VALUES (?, ?, ?, ?)",
+      [publicId, name, email, passwordHash],
     );
-    const user = { id: result.insertId, name, email, role: "member" };
+    const user = { id: result.insertId, public_id: publicId, name, email, role: "member" };
     const tokenUser = { ...user, token_version: 0 };
     const token = createAccessToken(tokenUser);
     res.cookie("afx_session", token, sessionCookieOptions);
@@ -94,7 +99,7 @@ router.post("/login", authLimiter, async (req, res, next) => {
   try {
     const { email, password } = parsed.data;
     const [users] = await pool.execute(
-      "SELECT id, name, email, password_hash, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
+      "SELECT id, public_id, name, email, password_hash, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
       [email],
     );
     const user = users[0];
@@ -165,7 +170,7 @@ router.post("/google", authLimiter, async (req, res, next) => {
 
   try {
     const findAccount = () => pool.execute(
-      "SELECT id, name, email, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
+      "SELECT id, public_id, name, email, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
       [email],
     );
     let [users] = await findAccount();
@@ -173,13 +178,15 @@ router.post("/google", authLimiter, async (req, res, next) => {
 
     if (!user) {
       const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString("base64url"), 12);
+      const publicId = generatePublicId();
       try {
         const [result] = await pool.execute(
-          "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
-          [name, email, passwordHash],
+          "INSERT INTO users (public_id, name, email, password_hash) VALUES (?, ?, ?, ?)",
+          [publicId, name, email, passwordHash],
         );
         user = {
           id: result.insertId,
+          public_id: publicId,
           name,
           email,
           role: "member",

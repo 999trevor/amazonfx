@@ -1,13 +1,14 @@
 import type { Route } from "./+types/community";
-import { CommunityFeed } from "../components/community/community-feed";
+import { AuthGuard } from "../components/auth/auth-guard";
+import { CommunityWorkspace } from "../components/community/community-workspace";
 
 export function meta({}: Route.MetaArgs) {
   return [
-    { title: "Community Feed - Amazon FX Academy" },
-    { name: "description", content: "Connect with traders, share insights, and learn together" },
+    { title: "Private Community - Amazon FX Academy" },
+    { name: "description", content: "Chat privately with AmazonFX members using member IDs." },
   ];
 }
 
 export default function Community() {
-  return <CommunityFeed />;
+  return <AuthGuard><CommunityWorkspace /></AuthGuard>;
 }

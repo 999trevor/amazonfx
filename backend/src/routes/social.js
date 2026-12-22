@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireUser } from "../auth.js";
+import { parseLimitOffset } from "../utils/pagination.js";
 import { createNotification } from "../utils/notifications.js";
 
 const router = Router();
@@ -279,17 +280,73 @@ router.get("/hashtags/:tag", async (req, res, next) => {
 // DIRECT MESSAGES
 // ============================================
 
+// GET /api/social/member-id - Get the signed-in user's private-chat ID
+router.get("/member-id", requireUser, async (req, res, next) => {
+  try {
+    const [users] = await pool.execute(
+      "SELECT public_id FROM users WHERE id = ? AND status = 'active' LIMIT 1",
+      [req.user.id],
+    );
+    if (!users[0]?.public_id) {
+      return res.status(404).json({ error: "Member ID is not available." });
+    }
+    res.json({ public_id: users[0].public_id });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/social/members/lookup?public_id=FX-... - Exact-ID lookup only
+router.get("/members/lookup", requireUser, async (req, res, next) => {
+  try {
+    const publicId = typeof req.query.public_id === "string"
+      ? req.query.public_id.trim().toUpperCase()
+      : "";
+    if (!/^FX-[A-F0-9]{24}$/.test(publicId)) {
+      return res.status(400).json({ error: "Enter a valid member ID." });
+    }
+
+    const [members] = await pool.execute(
+      "SELECT public_id FROM users WHERE public_id = ? AND role = 'member' AND status = 'active' LIMIT 1",
+      [publicId],
+    );
+    if (!members.length) {
+      return res.status(404).json({ error: "No active member was found with that ID." });
+    }
+    res.json({ member: { public_id: members[0].public_id } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/social/conversations - List user's conversations
 router.get("/conversations", requireUser, async (req, res, next) => {
   try {
-    const { limit = 20, offset = 0 } = req.query;
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 50, maxLimit: 100 });
+    if ("error" in pagination) {
+      return res.status(400).json({ error: "Conversation pagination is invalid." });
+    }
     const userId = req.user.id;
 
-    const [conversations] = await pool.execute(
-      `SELECT * FROM active_conversations
-       WHERE user_1_id = ? OR user_2_id = ?
+    const [conversations] = await pool.query(
+      `SELECT
+         mc.id,
+         CASE WHEN mc.user_1_id = ? THEN u2.public_id ELSE u1.public_id END AS other_public_id,
+         mc.last_message_at,
+         (SELECT dm.content FROM direct_messages dm
+          WHERE dm.conversation_id = mc.id
+          ORDER BY dm.id DESC LIMIT 1) AS last_message,
+         (SELECT COUNT(*) FROM direct_messages dm
+          WHERE dm.conversation_id = mc.id
+            AND dm.is_read = FALSE AND dm.sender_id <> ?) AS unread_count
+       FROM message_conversations mc
+       JOIN users u1 ON u1.id = mc.user_1_id
+       JOIN users u2 ON u2.id = mc.user_2_id
+       WHERE (mc.user_1_id = ? AND mc.user_1_archived = FALSE)
+          OR (mc.user_2_id = ? AND mc.user_2_archived = FALSE)
+       ORDER BY COALESCE(mc.last_message_at, mc.created_at) DESC
        LIMIT ? OFFSET ?`,
-      [userId, userId, parseInt(limit), parseInt(offset)]
+      [userId, userId, userId, userId, pagination.limit, pagination.offset]
     );
 
     res.json({ conversations });
@@ -301,34 +358,42 @@ router.get("/conversations", requireUser, async (req, res, next) => {
 // POST /api/social/conversations - Start new conversation
 router.post("/conversations", requireUser, async (req, res, next) => {
   try {
-    const { other_user_id } = req.body;
-
-    if (other_user_id === req.user.id) {
-      return res.status(400).json({ error: "Cannot message yourself" });
+    const publicId = typeof req.body?.public_id === "string"
+      ? req.body.public_id.trim().toUpperCase()
+      : "";
+    if (!/^FX-[A-F0-9]{24}$/.test(publicId)) {
+      return res.status(400).json({ error: "Enter a valid member ID." });
     }
 
-    // Verify other user exists
     const [otherUser] = await pool.execute(
-      "SELECT id FROM users WHERE id = ?",
-      [other_user_id]
+      "SELECT id, public_id FROM users WHERE public_id = ? AND role = 'member' AND status = 'active' LIMIT 1",
+      [publicId]
     );
-
-    if (otherUser.length === 0) {
-      return res.status(404).json({ error: "User not found" });
+    if (!otherUser.length) {
+      return res.status(404).json({ error: "No active member was found with that ID." });
+    }
+    if (String(otherUser[0].id) === String(req.user.id)) {
+      return res.status(400).json({ error: "You cannot start a conversation with your own ID." });
     }
 
-    // Create or get conversation (ensure consistent ordering)
-    const user1 = Math.min(req.user.id, other_user_id);
-    const user2 = Math.max(req.user.id, other_user_id);
+    const participants = [String(req.user.id), String(otherUser[0].id)]
+      .sort((left, right) => BigInt(left) < BigInt(right) ? -1 : 1);
 
     const [result] = await pool.execute(
       `INSERT INTO message_conversations (user_1_id, user_2_id)
        VALUES (?, ?)
        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
-      [user1, user2]
+      participants
     );
 
-    res.json({ conversation_id: result.insertId });
+    await pool.execute(
+      `UPDATE message_conversations
+       SET user_1_archived = IF(user_1_id = ?, FALSE, user_1_archived),
+           user_2_archived = IF(user_2_id = ?, FALSE, user_2_archived)
+       WHERE id = ?`,
+      [req.user.id, req.user.id, result.insertId],
+    );
+    res.json({ conversation_id: result.insertId, other_public_id: otherUser[0].public_id });
   } catch (error) {
     next(error);
   }
@@ -338,7 +403,13 @@ router.post("/conversations", requireUser, async (req, res, next) => {
 router.get("/conversations/:id/messages", requireUser, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { limit = 50, offset = 0 } = req.query;
+    if (!/^\d{1,20}$/.test(id)) {
+      return res.status(400).json({ error: "A valid conversation ID is required." });
+    }
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 100, maxLimit: 200 });
+    if ("error" in pagination) {
+      return res.status(400).json({ error: "Message pagination is invalid." });
+    }
 
     // Verify user is participant
     const [conversations] = await pool.execute(
@@ -351,17 +422,19 @@ router.get("/conversations/:id/messages", requireUser, async (req, res, next) =>
     }
 
     const { user_1_id, user_2_id } = conversations[0];
-    if (req.user.id !== user_1_id && req.user.id !== user_2_id) {
+    if (String(req.user.id) !== String(user_1_id) && String(req.user.id) !== String(user_2_id)) {
       return res.status(403).json({ error: "Not a participant" });
     }
 
-    const [messages] = await pool.execute(
-      `SELECT dm.*, u.name as sender_name FROM direct_messages dm
+    const [messages] = await pool.query(
+      `SELECT dm.id, dm.content, dm.is_read, dm.created_at,
+              (dm.sender_id = ?) AS is_mine, u.public_id AS sender_public_id
+       FROM direct_messages dm
        JOIN users u ON dm.sender_id = u.id
        WHERE dm.conversation_id = ?
        ORDER BY dm.created_at DESC
        LIMIT ? OFFSET ?`,
-      [id, parseInt(limit), parseInt(offset)]
+      [req.user.id, id, pagination.limit, pagination.offset]
     );
 
     res.json({ messages: messages.reverse() });
@@ -376,8 +449,8 @@ router.post("/conversations/:id/messages", requireUser, async (req, res, next) =
     const { id } = req.params;
     const { content } = req.body;
 
-    if (!content || content.trim().length === 0) {
-      return res.status(400).json({ error: "Message cannot be empty" });
+    if (typeof content !== "string" || content.trim().length === 0 || content.length > 4000) {
+      return res.status(400).json({ error: "Message must contain between 1 and 4000 characters." });
     }
 
     // Verify user is participant
@@ -391,7 +464,7 @@ router.post("/conversations/:id/messages", requireUser, async (req, res, next) =
     }
 
     const { user_1_id, user_2_id } = conversations[0];
-    if (req.user.id !== user_1_id && req.user.id !== user_2_id) {
+    if (String(req.user.id) !== String(user_1_id) && String(req.user.id) !== String(user_2_id)) {
       return res.status(403).json({ error: "Not a participant" });
     }
 
@@ -413,7 +486,7 @@ router.post("/conversations/:id/messages", requireUser, async (req, res, next) =
       result.insertId,
       "message",
       "New direct message",
-      `${req.user.name}: ${content.trim().slice(0, 240)}`,
+      `${req.user.public_id}: ${content.trim().slice(0, 240)}`,
       req.user.id,
     );
 

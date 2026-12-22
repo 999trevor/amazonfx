@@ -3,11 +3,7 @@ import { API_URL } from "../../lib/api";
 import { getAuthHeaders } from "../../lib/auth-utils";
 import { Icon } from "../ui/icon";
 import { MarketPanel } from "./market-panel";
-import { TrendingFeed } from "../community/trending-feed";
 import { AnalyticsDashboard } from "../community/analytics-dashboard";
-import { Recommendations } from "../community/recommendations";
-import { TrendingHashtags } from "../community/trending-hashtags";
-import { ForumComplete } from "../community/forum-complete";
 import { DirectMessages } from "../community/direct-messages";
 
 interface EnrolledCourse {
@@ -33,7 +29,6 @@ interface ScheduledClass {
 }
 
 type OverviewTab = "learning" | "community" | "analytics";
-type CommunityTab = "trending" | "forums" | "messages";
 
 interface DashboardWidgets {
   accountCards: boolean;
@@ -46,9 +41,8 @@ interface DashboardWidgets {
   upgrade: boolean;
 }
 
-export function Overview({ onSelect, currentUserId, widgets }: { onSelect: (label: string) => void; currentUserId: number; widgets: DashboardWidgets }) {
+export function Overview({ onSelect, widgets }: { onSelect: (label: string) => void; widgets: DashboardWidgets }) {
   const [activeTab, setActiveTab] = useState<OverviewTab>("learning");
-  const [communitySubTab, setCommunitySubTab] = useState<CommunityTab>("trending");
   const [courses, setCourses] = useState<EnrolledCourse[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [upcomingClasses, setUpcomingClasses] = useState<ScheduledClass[]>([]);
@@ -251,19 +245,7 @@ export function Overview({ onSelect, currentUserId, widgets }: { onSelect: (labe
 
       {activeTab === "community" && (
         <section className="overview-community">
-          <div className="overview-community-tabs" role="tablist" aria-label="Community sections">
-            <button type="button" role="tab" aria-selected={communitySubTab === "trending"} onClick={() => setCommunitySubTab("trending")}>Trending & discover</button>
-            <button type="button" role="tab" aria-selected={communitySubTab === "forums"} onClick={() => setCommunitySubTab("forums")}>Forums & threads</button>
-            <button type="button" role="tab" aria-selected={communitySubTab === "messages"} onClick={() => setCommunitySubTab("messages")}>Direct messages</button>
-          </div>
-          {communitySubTab === "trending" && (
-            <div className="community-discovery-grid">
-              <TrendingFeed />
-              <div><TrendingHashtags /><Recommendations /></div>
-            </div>
-          )}
-          {communitySubTab === "forums" && <ForumComplete />}
-          {communitySubTab === "messages" && <DirectMessages currentUserId={currentUserId} />}
+          <DirectMessages />
         </section>
       )}
 

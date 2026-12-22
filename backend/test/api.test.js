@@ -1218,26 +1218,32 @@ test("registration rejects weak passwords before accessing MySQL", async () => {
 });
 
 test("login accepts an eight-character password for validation", async () => {
-  const response = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      email: "unknown-test-user@example.com",
-      password: "pass1234",
-    }),
-  });
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: "Email or password is incorrect." });
+  const originalExecute = pool.execute;
+  pool.execute = async () => [[], []];
+  try {
+    const response = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "unknown-test-user@example.com",
+        password: "pass1234",
+      }),
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "Email or password is incorrect." });
+  } finally {
+    pool.execute = originalExecute;
+  }
 });
 
 test("active accounts can log in and inactive accounts cannot", async () => {
   const originalExecute = pool.execute;
   const passwordHash = await bcrypt.hash("valid-password-123", 4);
   const accounts = new Map([
-    [42, { id: 42, name: "Active Member", email: "active@example.com", role: "member", status: "active", token_version: 0, password_hash: passwordHash }],
-    [43, { id: 43, name: "Suspended Member", email: "suspended@example.com", role: "member", status: "suspended", token_version: 0, password_hash: passwordHash }],
-    [44, { id: 44, name: "Deleted Member", email: "deleted@example.com", role: "member", status: "deleted", token_version: 0, password_hash: passwordHash }],
-    [45, { id: 45, name: "Suspended Admin", email: "suspended-admin@example.com", role: "admin", status: "suspended", token_version: 0, password_hash: passwordHash }],
+    [42, { id: 42, public_id: "FX-0123456789ABCDEF01234567", name: "Active Member", email: "active@example.com", role: "member", status: "active", token_version: 0, password_hash: passwordHash }],
+    [43, { id: 43, public_id: "FX-1123456789ABCDEF01234567", name: "Suspended Member", email: "suspended@example.com", role: "member", status: "suspended", token_version: 0, password_hash: passwordHash }],
+    [44, { id: 44, public_id: "FX-2123456789ABCDEF01234567", name: "Deleted Member", email: "deleted@example.com", role: "member", status: "deleted", token_version: 0, password_hash: passwordHash }],
+    [45, { id: 45, public_id: "FX-3123456789ABCDEF01234567", name: "Suspended Admin", email: "suspended-admin@example.com", role: "admin", status: "suspended", token_version: 0, password_hash: passwordHash }],
   ]);
   pool.execute = async (query, params = []) => {
     if (String(query).includes("FROM users WHERE email = ?")) {
@@ -1256,6 +1262,7 @@ test("active accounts can log in and inactive accounts cannot", async () => {
     assert.equal(activeResponse.status, 200);
     const activeData = await activeResponse.json();
     assert.equal(activeData.user.id, 42);
+    assert.equal(activeData.user.public_id, "FX-0123456789ABCDEF01234567");
     assert.equal("status" in activeData.user, false);
     assert.equal("token_version" in activeData.user, false);
 
@@ -1312,19 +1319,146 @@ test("Google sign-in provisions a member account from a verified Google identity
     const result = await response.json();
     assert.deepEqual(result.user, {
       id: 123,
+      public_id: inserted[0],
       name: "New Member",
       email: "new.member@example.com",
       role: "member",
     });
     assert.equal(typeof result.token, "string");
     assert.match(response.headers.get("set-cookie") ?? "", /afx_session=/);
-    assert.equal(inserted[0], "New Member");
-    assert.equal(inserted[1], "new.member@example.com");
-    assert.equal(typeof inserted[2], "string");
-    assert.ok(inserted[2].length > 0);
+    assert.match(inserted[0], /^FX-[A-F0-9]{24}$/);
+    assert.equal(inserted[1], "New Member");
+    assert.equal(inserted[2], "new.member@example.com");
+    assert.equal(typeof inserted[3], "string");
+    assert.ok(inserted[3].length > 0);
   } finally {
     pool.execute = originalExecute;
     OAuth2Client.prototype.verifyIdToken = originalVerifyIdToken;
+  }
+});
+
+test("community lookup and conversation creation expose only exact public IDs", async () => {
+  const originalExecute = pool.execute;
+  const originalQuery = pool.query;
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: 61,
+        public_id: "FX-AAAAAAAAAAAAAAAAAAAAAAAA",
+        name: "Private Account Name",
+        email: "private@example.com",
+        role: "member",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("SELECT public_id FROM users WHERE id = ?")) {
+      return [[{ public_id: "FX-AAAAAAAAAAAAAAAAAAAAAAAA" }], []];
+    }
+    if (sql.includes("FROM users WHERE public_id = ?")) {
+      assert.equal(params[0], "FX-BBBBBBBBBBBBBBBBBBBBBBBB");
+      return [[{ id: 62, public_id: params[0] }], []];
+    }
+    if (sql.includes("INSERT INTO message_conversations")) {
+      assert.deepEqual(params, ["61", "62"]);
+      return [{ insertId: 7 }, []];
+    }
+    if (sql.includes("UPDATE message_conversations")) return [{ affectedRows: 1 }, []];
+    throw new Error(`Unexpected community lookup query: ${sql}`);
+  };
+  const token = createAccessToken({ id: 61, token_version: 0 });
+
+  try {
+    const lookupResponse = await fetch(
+      `${baseUrl}/api/social/members/lookup?public_id=fx-bbbbbbbbbbbbbbbbbbbbbbbb`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    assert.equal(lookupResponse.status, 200);
+    assert.deepEqual(await lookupResponse.json(), {
+      member: { public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB" },
+    });
+
+    const invalidLookup = await fetch(
+      `${baseUrl}/api/social/members/lookup?public_id=62`,
+      { headers: { authorization: `Bearer ${token}` } },
+    );
+    assert.equal(invalidLookup.status, 400);
+
+    const conversationResponse = await fetch(`${baseUrl}/api/social/conversations`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB" }),
+    });
+    assert.equal(conversationResponse.status, 200);
+    assert.deepEqual(await conversationResponse.json(), {
+      conversation_id: 7,
+      other_public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB",
+    });
+  } finally {
+    pool.execute = originalExecute;
+    pool.query = originalQuery;
+  }
+});
+
+test("community message responses contain member IDs but never account names or email", async () => {
+  const originalExecute = pool.execute;
+  const originalQuery = pool.query;
+  pool.execute = async (query) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: 61,
+        public_id: "FX-AAAAAAAAAAAAAAAAAAAAAAAA",
+        name: "Private Account Name",
+        email: "private@example.com",
+        role: "member",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("FROM message_conversations WHERE id = ?")) {
+      return [[{ user_1_id: 61, user_2_id: 62 }], []];
+    }
+    throw new Error(`Unexpected private-message query: ${sql}`);
+  };
+  pool.query = async (query, params = []) => {
+    const sql = String(query);
+    assert.match(sql, /u\.public_id AS sender_public_id/);
+    assert.doesNotMatch(sql, /u\.name|u\.email/);
+    assert.deepEqual(params, [61, "7", 100, 0]);
+    return [[{
+      id: 9,
+      content: "Hello",
+      is_read: false,
+      created_at: "2026-12-22 10:00:00",
+      is_mine: 0,
+      sender_public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB",
+    }], []];
+  };
+  const token = createAccessToken({ id: 61, token_version: 0 });
+
+  try {
+    const response = await fetch(`${baseUrl}/api/social/conversations/7/messages`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.messages[0], {
+      id: 9,
+      content: "Hello",
+      is_read: false,
+      created_at: "2026-12-22 10:00:00",
+      is_mine: 0,
+      sender_public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB",
+    });
+    assert.doesNotMatch(JSON.stringify(body), /Private Account Name|private@example\.com|sender_name/);
+  } finally {
+    pool.execute = originalExecute;
+    pool.query = originalQuery;
   }
 });
 

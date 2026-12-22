@@ -1,289 +1,262 @@
-import React, { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface Conversation {
   id: number;
-  user_1_id: number;
-  user_1_name: string;
-  user_2_id: number;
-  user_2_name: string;
-  last_message_at: string;
+  other_public_id: string;
+  last_message_at: string | null;
+  last_message: string | null;
   unread_count: number;
-  last_message: string;
 }
 
 interface Message {
   id: number;
-  sender_id: number;
-  sender_name: string;
   content: string;
-  created_at: string;
   is_read: boolean;
+  created_at: string;
+  is_mine: boolean;
+  sender_public_id: string;
 }
 
-interface DirectMessagesProps {
-  currentUserId: number;
+async function sessionFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await fetch(input, {
+    ...init,
+    credentials: "include",
+    headers: { ...getAuthHeaders(), ...init?.headers },
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(result.error ?? `Request failed (${response.status}).`);
+  }
+  return response;
 }
 
-export function DirectMessages({ currentUserId }: DirectMessagesProps) {
+export function DirectMessages() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [newMessage, setNewMessage] = useState("");
+  const [publicId, setPublicId] = useState("");
+  const [lookupId, setLookupId] = useState("");
+  const [messageText, setMessageText] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const conversationsRequestInFlight = useRef(false);
-  const messageRequestsInFlight = useRef(new Set<number>());
-  const selectedConversationId = useRef<number | null>(null);
-  selectedConversationId.current = selectedConv?.id ?? null;
+  const selectedConversation = conversations.find((conversation) => conversation.id === selectedId) ?? null;
 
-  const sessionFetch = (input: RequestInfo | URL, init?: RequestInit) =>
-    fetch(input, { ...init, credentials: "include" });
+  const fetchConversations = useCallback(async () => {
+    const response = await sessionFetch(`${API_URL}/api/social/conversations?limit=100`);
+    const data = await response.json() as { conversations: Conversation[] };
+    setConversations(data.conversations);
+  }, []);
 
-  useEffect(() => {
-    fetchConversations();
-    const poll = () => {
-      if (document.visibilityState === "visible") void fetchConversations();
-    };
-    const interval = window.setInterval(poll, 15000);
-    document.addEventListener("visibilitychange", poll);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", poll);
-    };
+  const fetchMessages = useCallback(async (conversationId: number) => {
+    const response = await sessionFetch(
+      `${API_URL}/api/social/conversations/${conversationId}/messages?limit=200`,
+    );
+    const data = await response.json() as { messages: Message[] };
+    setMessages(data.messages);
   }, []);
 
   useEffect(() => {
-    if (selectedConv) {
-      fetchMessages(selectedConv.id);
-      markAsRead(selectedConv.id);
-      const poll = () => {
-        if (document.visibilityState === "visible") void fetchMessages(selectedConv.id);
-      };
-      const interval = window.setInterval(poll, 10000);
-      document.addEventListener("visibilitychange", poll);
-      return () => {
-        window.clearInterval(interval);
-        document.removeEventListener("visibilitychange", poll);
-      };
-    }
-  }, [selectedConv]);
+    let active = true;
+    const load = async () => {
+      try {
+        const [idResponse, conversationsResponse] = await Promise.all([
+          sessionFetch(`${API_URL}/api/social/member-id`),
+          sessionFetch(`${API_URL}/api/social/conversations?limit=100`),
+        ]);
+        const [idData, conversationsData] = await Promise.all([
+          idResponse.json() as Promise<{ public_id: string }>,
+          conversationsResponse.json() as Promise<{ conversations: Conversation[] }>,
+        ]);
+        if (active) {
+          setPublicId(idData.public_id);
+          setConversations(conversationsData.conversations);
+        }
+      } catch (requestError) {
+        if (active) setError(requestError instanceof Error ? requestError.message : "Could not load messages.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
-    scrollToBottom();
+    if (selectedId === null) {
+      setMessages([]);
+      return;
+    }
+    let active = true;
+    const load = async () => {
+      try {
+        const response = await sessionFetch(`${API_URL}/api/social/conversations/${selectedId}/messages?limit=200`);
+        const data = await response.json() as { messages: Message[] };
+        if (active) setMessages(data.messages);
+        await sessionFetch(`${API_URL}/api/social/conversations/${selectedId}/read`, { method: "POST" });
+        await fetchConversations();
+      } catch (requestError) {
+        if (active) setError(requestError instanceof Error ? requestError.message : "Could not load this conversation.");
+      }
+    };
+    void load();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedId, fetchConversations]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  function scrollToBottom() {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  async function copyMemberId() {
+    try {
+      await navigator.clipboard.writeText(publicId);
+      setNotice("Your member ID was copied.");
+    } catch {
+      setError("Could not copy the ID. Select and copy it manually.");
+    }
   }
 
-  async function fetchConversations() {
-    if (conversationsRequestInFlight.current) return;
-    conversationsRequestInFlight.current = true;
+  async function startConversation(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
     try {
-      const res = await sessionFetch(`${API_URL}/api/social/conversations`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      const lookup = await sessionFetch(
+        `${API_URL}/api/social/members/lookup?public_id=${encodeURIComponent(lookupId.trim())}`,
+      );
+      const { member } = await lookup.json() as { member: { public_id: string } };
+      const response = await sessionFetch(`${API_URL}/api/social/conversations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ public_id: member.public_id }),
       });
-      if (!res.ok) throw new Error("Could not load conversations.");
-      const data = await res.json();
-      setConversations(data.conversations || []);
-      setLoading(false);
-    } catch (error) {
-      console.error("Error fetching conversations:", error);
+      const result = await response.json() as { conversation_id: number };
+      await fetchConversations();
+      setSelectedId(result.conversation_id);
+      setLookupId("");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not start a conversation.");
+    }
+  }
+
+  async function sendMessage(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedId || !messageText.trim() || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      await sessionFetch(`${API_URL}/api/social/conversations/${selectedId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: messageText }),
+      });
+      setMessageText("");
+      await Promise.all([fetchMessages(selectedId), fetchConversations()]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not send this message.");
     } finally {
-      conversationsRequestInFlight.current = false;
-      setLoading(false);
-    }
-  }
-
-  async function fetchMessages(conversationId: number) {
-    if (messageRequestsInFlight.current.has(conversationId)) return;
-    messageRequestsInFlight.current.add(conversationId);
-    try {
-      const res = await sessionFetch(
-        `${API_URL}/api/social/conversations/${conversationId}/messages`,
-        { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
-      );
-      if (!res.ok) throw new Error("Could not load messages.");
-      const data = await res.json();
-      if (selectedConversationId.current === conversationId) setMessages(data.messages || []);
-    } catch (error) {
-      console.error("Error fetching messages:", error);
-    } finally {
-      messageRequestsInFlight.current.delete(conversationId);
-    }
-  }
-
-  async function markAsRead(conversationId: number) {
-    try {
-      await sessionFetch(
-        `${API_URL}/api/social/conversations/${conversationId}/read`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        }
-      );
-    } catch (error) {
-      console.error("Error marking as read:", error);
-    }
-  }
-
-  async function sendMessage(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedConv || !newMessage.trim()) return;
-
-    try {
-      await sessionFetch(
-        `${API_URL}/api/social/conversations/${selectedConv.id}/messages`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-          },
-          body: JSON.stringify({ content: newMessage }),
-        }
-      );
-      setNewMessage("");
-      fetchMessages(selectedConv.id);
-    } catch (error) {
-      console.error("Error sending message:", error);
+      setSending(false);
     }
   }
 
   async function archiveConversation(conversationId: number) {
+    setError("");
     try {
-      await sessionFetch(
-        `${API_URL}/api/social/conversations/${conversationId}/archive`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        }
-      );
-      fetchConversations();
-      if (selectedConv?.id === conversationId) {
-        setSelectedConv(null);
-      }
-    } catch (error) {
-      console.error("Error archiving conversation:", error);
+      await sessionFetch(`${API_URL}/api/social/conversations/${conversationId}/archive`, { method: "POST" });
+      setSelectedId(null);
+      await fetchConversations();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not archive this conversation.");
     }
   }
 
-  if (loading) {
-    return <div className="p-6 text-center">Loading conversations...</div>;
-  }
-
-  const otherUser = selectedConv
-    ? selectedConv.user_1_id === currentUserId
-      ? { id: selectedConv.user_2_id, name: selectedConv.user_2_name }
-      : { id: selectedConv.user_1_id, name: selectedConv.user_1_name }
-    : null;
+  if (loading) return <div className="dm-loading">Loading your private chats...</div>;
 
   return (
-    <div className="flex h-screen bg-gray-50">
-      {/* Conversations List */}
-      <div className="w-80 border-r border-gray-200 bg-white overflow-y-auto">
-        <div className="p-4 border-b border-gray-200">
-          <h2 className="text-lg font-bold">Messages</h2>
-        </div>
-        {conversations.length === 0 ? (
-          <div className="p-4 text-center text-gray-500">No conversations</div>
-        ) : (
+    <section className="dm-workspace" aria-label="Private messages">
+      <aside className={`dm-sidebar${selectedId !== null ? " dm-mobile-hidden" : ""}`}>
+        <header className="dm-sidebar-header">
           <div>
-            {conversations.map((conv) => {
-              const isOtherUser =
-                conv.user_1_id === currentUserId ? conv.user_2_id : conv.user_1_id;
-              const otherName =
-                conv.user_1_id === currentUserId ? conv.user_2_name : conv.user_1_name;
-
-              return (
-                <button
-                  key={conv.id}
-                  onClick={() => setSelectedConv(conv)}
-                  className={`w-full px-4 py-3 text-left border-b border-gray-100 hover:bg-gray-50 transition ${
-                    selectedConv?.id === conv.id ? "bg-blue-50 border-l-4 border-blue-500" : ""
-                  }`}
-                >
-                  <div className="flex justify-between items-start">
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-sm text-gray-900">{otherName}</h3>
-                      <p className="text-xs text-gray-500 truncate">{conv.last_message}</p>
-                    </div>
-                    {conv.unread_count > 0 && (
-                      <span className="ml-2 bg-blue-500 text-white rounded-full px-2 py-1 text-xs">
-                        {conv.unread_count}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+            <span className="dm-eyebrow">PRIVATE COMMUNITY</span>
+            <h2>Messages</h2>
           </div>
-        )}
-      </div>
-
-      {/* Messages Area */}
-      {selectedConv && otherUser ? (
-        <div className="flex-1 flex flex-col">
-          {/* Header */}
-          <div className="bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center">
-            <h2 className="font-bold text-lg">{otherUser.name}</h2>
+          <span className="dm-count">{conversations.length}</span>
+        </header>
+        <div className="dm-own-id">
+          <span>Your member ID</span>
+          <div><strong>{publicId || "Unavailable"}</strong><button type="button" onClick={() => void copyMemberId()} disabled={!publicId}>Copy</button></div>
+          <small>Share this ID so others can find you. Your name and location stay private here.</small>
+        </div>
+        <form className="dm-start-form" onSubmit={startConversation}>
+          <label htmlFor="dm-member-id">Start a private chat</label>
+          <div>
+            <input id="dm-member-id" value={lookupId} onChange={(event) => setLookupId(event.target.value)} placeholder="Enter exact ID (FX-...)" autoComplete="off" />
+            <button type="submit" disabled={!lookupId.trim()}>Find</button>
+          </div>
+        </form>
+        <div className="dm-conversation-list">
+          {conversations.length ? conversations.map((conversation) => (
             <button
-              onClick={() => archiveConversation(selectedConv.id)}
-              className="text-gray-500 hover:text-gray-700 text-sm"
+              type="button"
+              key={conversation.id}
+              className={`dm-conversation${selectedId === conversation.id ? " active" : ""}`}
+              onClick={() => { setError(""); setSelectedId(conversation.id); }}
             >
-              Archive
+              <span className="dm-avatar">{conversation.other_public_id.slice(-2)}</span>
+              <span className="dm-conversation-copy">
+                <strong>{conversation.other_public_id}</strong>
+                <small>{conversation.last_message || "Start your conversation"}</small>
+              </span>
+              {Number(conversation.unread_count) > 0 && <span className="dm-unread">{conversation.unread_count}</span>}
             </button>
-          </div>
+          )) : <p className="dm-empty-list">No chats yet. Start one with a member ID.</p>}
+        </div>
+      </aside>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex ${msg.sender_id === currentUserId ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`max-w-xs px-4 py-2 rounded-lg ${
-                    msg.sender_id === currentUserId
-                      ? "bg-blue-500 text-white rounded-br-none"
-                      : "bg-gray-200 text-gray-900 rounded-bl-none"
-                  }`}
-                >
-                  <p className="text-sm">{msg.content}</p>
-                  <p className={`text-xs mt-1 ${msg.sender_id === currentUserId ? "text-blue-100" : "text-gray-500"}`}>
-                    {new Date(msg.created_at).toLocaleTimeString()}
-                  </p>
-                </div>
-              </div>
-            ))}
+      <main className={`dm-chat${selectedId === null ? " dm-mobile-hidden" : ""}`}>
+        {selectedConversation ? <>
+          <header className="dm-chat-header">
+            <button className="dm-back" type="button" onClick={() => setSelectedId(null)} aria-label="Back to chats">←</button>
+            <span className="dm-avatar">{selectedConversation.other_public_id.slice(-2)}</span>
+            <div><strong>{selectedConversation.other_public_id}</strong><small>Private conversation</small></div>
+            <button className="dm-archive" type="button" onClick={() => void archiveConversation(selectedConversation.id)}>Archive</button>
+          </header>
+          <div className="dm-messages">
+            {messages.length ? messages.map((message) => (
+              <article key={message.id} className={`dm-message${message.is_mine ? " mine" : ""}`}>
+                <p>{message.content}</p>
+                <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
+              </article>
+            )) : <div className="dm-chat-empty"><span>✦</span><strong>Say hello</strong><p>Messages here are private between you and this member.</p></div>}
             <div ref={messagesEndRef} />
           </div>
-
-          {/* Input */}
-          <div className="bg-white border-t border-gray-200 px-6 py-4">
-            <form onSubmit={sendMessage} className="flex gap-2">
-              <input
-                type="text"
-                value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
-                placeholder="Type a message..."
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition"
-              >
-                Send
-              </button>
-            </form>
+          <form className="dm-compose" onSubmit={sendMessage}>
+            <input aria-label="Message" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder="Write a message..." maxLength={4000} />
+            <button type="submit" disabled={!messageText.trim() || sending}>{sending ? "Sending..." : "Send"}</button>
+          </form>
+        </> : (
+          <div className="dm-chat-empty dm-no-selection">
+            <span>✦</span><strong>Your private space</strong>
+            <p>Choose a conversation or enter a member ID to start chatting.</p>
           </div>
-        </div>
-      ) : (
-        <div className="flex-1 flex items-center justify-center text-gray-500">
-          <p>Select a conversation to start messaging</p>
+        )}
+      </main>
+      {(error || notice) && (
+        <div className={`dm-feedback${error ? " error" : ""}`} role={error ? "alert" : "status"}>
+          <span>{error || notice}</span>
+          <button type="button" aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}>×</button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
