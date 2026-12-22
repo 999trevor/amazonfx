@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 type Bot = {
   id: number;
@@ -74,6 +75,7 @@ function BotDemoVideoSetEditor({ botId }: { botId: number }) {
     try {
       const response = await fetch(`${API_URL}/api/admin/bots/${botId}/videos`, {
         credentials: "include",
+        headers: getAuthHeaders(),
         signal,
       });
       const result = await response.json() as { videos?: BotDemoVideo[]; error?: string };
@@ -109,7 +111,7 @@ function BotDemoVideoSetEditor({ botId }: { botId: number }) {
         `${API_URL}/api/admin/bots/${botId}/videos${videoId ? `/${videoId}` : ""}`,
         {
           method: videoId ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           credentials: "include",
           body: JSON.stringify({
             title: currentDraft.title.trim(),
@@ -146,6 +148,7 @@ function BotDemoVideoSetEditor({ botId }: { botId: number }) {
       const response = await fetch(`${API_URL}/api/admin/bots/${botId}/videos/${videoId}`, {
         method: "DELETE",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not remove this walkthrough video.");
@@ -246,6 +249,7 @@ export function BotsManagement() {
       try {
         const response = await fetch(`${API_URL}/api/admin/bots`, {
           credentials: "include",
+          headers: getAuthHeaders(),
           signal: controller.signal,
         });
         const result = await response.json() as { bots?: Bot[]; error?: string };
@@ -281,7 +285,7 @@ export function BotsManagement() {
     try {
       const response = await fetch(`${API_URL}/api/admin/bots/${botId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({
           ...form,
@@ -311,7 +315,7 @@ export function BotsManagement() {
     try {
       const response = await fetch(`${API_URL}/api/admin/bots`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({
           ...createForm,
@@ -353,7 +357,7 @@ export function BotsManagement() {
         {
           method: "PUT",
           credentials: "include",
-          headers: { "Content-Type": "application/octet-stream" },
+          headers: { "Content-Type": "application/octet-stream", ...getAuthHeaders() },
           body: file,
         },
       );
@@ -391,7 +395,7 @@ export function BotsManagement() {
         {
           method: "PUT",
           credentials: "include",
-          headers: { "Content-Type": contentType },
+          headers: { "Content-Type": contentType, ...getAuthHeaders() },
           body: file,
         },
       );
@@ -416,6 +420,7 @@ export function BotsManagement() {
       const response = await fetch(`${API_URL}/api/admin/bots/${bot.id}/demo-video`, {
         method: "DELETE",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not remove the uploaded demo video.");

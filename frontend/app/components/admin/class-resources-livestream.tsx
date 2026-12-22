@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { API_URL } from "../../lib/api";
+import { getAuthHeaders } from "../../lib/auth-utils";
 
 interface ClassResource {
   id: number;
@@ -105,6 +106,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources/admin`, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -121,6 +123,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams/admin`, {
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -162,14 +165,14 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
         });
         response = await fetch(`${API_URL}/api/classes/${classId}/resources/upload?${query}`, {
           method: "PUT",
-          headers: { "Content-Type": resourceFile.type || "application/octet-stream" },
+          headers: { "Content-Type": resourceFile.type || "application/octet-stream", ...getAuthHeaders() },
           credentials: "include",
           body: resourceFile,
         });
       } else {
         response = await fetch(`${API_URL}/api/classes/${classId}/resources`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           credentials: "include",
           body: JSON.stringify({
             ...resourceForm,
@@ -213,6 +216,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources/${resourceId}`, {
         method: "DELETE",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
@@ -249,7 +253,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
     try {
       const detailsResponse = await fetch(`${API_URL}/api/classes/${classId}/resources/${resource.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({
           title: resourceEditForm.title.trim(),
@@ -268,7 +272,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
           `${API_URL}/api/classes/${classId}/resources/${resource.id}/file?${query}`,
           {
             method: "PUT",
-            headers: { "Content-Type": replacementFile.type || "application/octet-stream" },
+            headers: { "Content-Type": replacementFile.type || "application/octet-stream", ...getAuthHeaders() },
             credentials: "include",
             body: replacementFile,
           },
@@ -306,6 +310,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources/${resource.id}/download`, {
         method: "POST",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({})) as { error?: string };
@@ -349,7 +354,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         credentials: "include",
         body: JSON.stringify({
           title: livestreamForm.title.trim(),
@@ -403,6 +408,7 @@ export function ClassResourcesLivestream({ classId, className }: Props) {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams/${livestreamId}`, {
         method: "DELETE",
         credentials: "include",
+        headers: getAuthHeaders(),
       });
 
       if (response.ok) {
