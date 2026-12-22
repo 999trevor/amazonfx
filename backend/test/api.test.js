@@ -44,6 +44,116 @@ test("health endpoint responds without requiring a database", async () => {
   assert.match(response.headers.get("content-security-policy") ?? "", /frame-src 'self' https:\/\/www\.youtube-nocookie\.com https:\/\/player\.vimeo\.com/);
 });
 
+test("Community reads require an active session and continue to serve authenticated members", async () => {
+  const originalExecute = pool.execute;
+  const originalQuery = pool.query;
+  const memberId = 42;
+  const memberPublicId = "FX-0123456789ABCDEF01234567";
+  const token = createAccessToken({ id: memberId, token_version: 0 });
+  let accountStatus = "active";
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: Number(params[0]),
+        public_id: memberPublicId,
+        name: "Private Real Name",
+        email: "private@example.com",
+        role: "member",
+        status: accountStatus,
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("SELECT COUNT(*) as count FROM discussion_threads dt")) {
+      return [[{ count: 0 }], []];
+    }
+    if (sql.includes("FROM posts p")) return [[], []];
+    if (sql.includes("FROM discussion_threads dt")) return [[], []];
+    if (sql.includes("FROM users u")) {
+      return [[{
+        id: memberId,
+        name: memberPublicId,
+        avatar_url: null,
+        post_count: 0,
+        comment_count: 0,
+        reaction_count: 0,
+        follower_count: 0,
+        following_count: 0,
+        helpful_posts: 0,
+        last_active_at: null,
+        is_followed: 0,
+      }], []];
+    }
+    throw new Error(`Unexpected authenticated Community query: ${sql}`);
+  };
+  pool.query = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM posts p")) {
+      assert.match(sql, /LIMIT \? OFFSET \?/);
+      assert.deepEqual(params, [21, 0]);
+      return [[], []];
+    }
+    if (sql.includes("FROM discussion_threads dt") && sql.includes("activity_score")) {
+      assert.match(sql, /LIMIT \?/);
+      assert.deepEqual(params, [10]);
+      return [[], []];
+    }
+    if (sql.includes("FROM discussion_threads dt") && sql.includes("GROUP BY dt.id")) {
+      assert.match(sql, /LIMIT \? OFFSET \?/);
+      assert.deepEqual(params, ["general_discussion", 30, 0]);
+      return [[], []];
+    }
+    if (sql.includes("FROM message_conversations")) return [[], []];
+    throw new Error(`Unexpected authenticated Community query: ${sql}`);
+  };
+
+  try {
+    const protectedPaths = [
+      "/api/community/posts",
+      "/api/forums",
+      "/api/users/42/profile",
+      "/api/social/conversations",
+    ];
+    for (const path of protectedPaths) {
+      const response = await fetch(`${baseUrl}${path}`);
+      assert.equal(response.status, 401, `${path} should require authentication`);
+    }
+
+    const headers = { authorization: `Bearer ${token}` };
+    const feedResponse = await fetch(`${baseUrl}/api/community/posts`, { headers });
+    assert.equal(feedResponse.status, 200);
+    assert.deepEqual((await feedResponse.json()).posts, []);
+
+    const forumsResponse = await fetch(`${baseUrl}/api/forums`, { headers });
+    assert.equal(forumsResponse.status, 200);
+
+    const trendingResponse = await fetch(`${baseUrl}/api/forums/trending`, { headers });
+    assert.equal(trendingResponse.status, 200);
+    assert.deepEqual((await trendingResponse.json()).threads, []);
+
+    const threadsResponse = await fetch(`${baseUrl}/api/forums/general_discussion/threads?limit=30&offset=0`, { headers });
+    assert.equal(threadsResponse.status, 200);
+    assert.deepEqual((await threadsResponse.json()).threads, []);
+
+    const profileResponse = await fetch(`${baseUrl}/api/users/42/profile`, { headers });
+    assert.equal(profileResponse.status, 200);
+    const profile = (await profileResponse.json()).user;
+    assert.equal(profile.name, memberPublicId);
+    assert.equal("email" in profile, false);
+
+    const messagesResponse = await fetch(`${baseUrl}/api/social/conversations`, { headers });
+    assert.equal(messagesResponse.status, 200);
+    assert.deepEqual((await messagesResponse.json()).conversations, []);
+
+    accountStatus = "suspended";
+    const inactiveResponse = await fetch(`${baseUrl}/api/community/posts`, { headers });
+    assert.equal(inactiveResponse.status, 401);
+  } finally {
+    pool.execute = originalExecute;
+    pool.query = originalQuery;
+  }
+});
+
 test("admin student listings return user and enrollment data", async () => {
   const originalExecute = pool.execute;
   const originalQuery = pool.query;
@@ -303,7 +413,11 @@ test("public community endpoints hide rejected and unapproved posts while preser
     if (sql.includes("FROM user_post_bans")) return [[], []];
     if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
       return [[{
-        id: 90, name: "Admin", email: "admin@example.com", role: "admin",
+        id: Number(params[0]),
+        public_id: "FX-0123456789ABCDEF01234567",
+        name: "Private Real Name",
+        email: "private@example.com",
+        role: Number(params[0]) === 90 ? "admin" : "member",
         status: "active", token_version: 0,
       }], []];
     }
@@ -313,6 +427,16 @@ test("public community endpoints hide rejected and unapproved posts while preser
   };
   pool.query = async (query, params = []) => {
     const sql = String(query);
+    if (sql.includes("FROM posts p") && !sql.includes("p.moderation_notes")) {
+      assert.match(sql, /COALESCE\(p\.is_reported, FALSE\) = FALSE/);
+      assert.match(sql, /COALESCE\(p\.is_approved, TRUE\) = TRUE/);
+      assert.match(sql, /COALESCE\(p\.moderation_status, 'approved'\) = 'approved'/);
+      assert.match(sql, /LIMIT \? OFFSET \?/);
+      assert.deepEqual(params, [21, 0]);
+      return [[...storedPosts.values()]
+        .filter(isPubliclyVisible)
+        .map((post) => ({ ...post, user_id: 8, user_name: "Author", reaction_count: 0, comment_count: 0 })), []];
+    }
     if (sql.includes("FROM posts p") && sql.includes("p.moderation_notes")) {
       assert.deepEqual(params, [20, 0]);
       return [[...storedPosts.values()], []];
@@ -321,7 +445,9 @@ test("public community endpoints hide rejected and unapproved posts while preser
   };
 
   try {
-    const feedResponse = await fetch(`${baseUrl}/api/community/posts`);
+    const memberToken = createAccessToken({ id: 91, token_version: 0 });
+    const memberHeaders = { authorization: `Bearer ${memberToken}` };
+    const feedResponse = await fetch(`${baseUrl}/api/community/posts`, { headers: memberHeaders });
     assert.equal(feedResponse.status, 200);
     const feed = await feedResponse.json();
     assert.deepEqual(feed.posts.map(({ id }) => id), [1, 4]);
@@ -332,7 +458,7 @@ test("public community endpoints hide rejected and unapproved posts while preser
         `/api/community/posts/${id}/comments`,
         `/api/users/8/posts?limit=20`,
       ]) {
-        const response = await fetch(`${baseUrl}${path}`);
+        const response = await fetch(`${baseUrl}${path}`, { headers: memberHeaders });
         if (path.includes("/users/")) {
           assert.equal(response.status, 200);
           assert.deepEqual((await response.json()).posts.map(({ id }) => id), [1, 4]);
@@ -343,11 +469,11 @@ test("public community endpoints hide rejected and unapproved posts while preser
     }
 
     for (const id of [1, 4]) {
-      assert.equal((await fetch(`${baseUrl}/api/community/posts/${id}`)).status, 200);
-      const commentsResponse = await fetch(`${baseUrl}/api/community/posts/${id}/comments`);
+      assert.equal((await fetch(`${baseUrl}/api/community/posts/${id}`, { headers: memberHeaders })).status, 200);
+      const commentsResponse = await fetch(`${baseUrl}/api/community/posts/${id}/comments`, { headers: memberHeaders });
       assert.equal(commentsResponse.status, 200);
       assert.deepEqual((await commentsResponse.json()).comments, [{ id: 90, content: "Visible comment" }]);
-      const profileResponse = await fetch(`${baseUrl}/api/users/8/posts?limit=20`);
+      const profileResponse = await fetch(`${baseUrl}/api/users/8/posts?limit=20`, { headers: memberHeaders });
       assert.equal(profileResponse.status, 200);
       assert.deepEqual((await profileResponse.json()).posts.map(({ id }) => id), [1, 4]);
     }
@@ -676,14 +802,15 @@ test("moderation-hidden comments and forum content are excluded from public read
   };
 
   try {
-    const commentsResponse = await fetch(`${baseUrl}/api/community/posts/1/comments`);
+    const token = createAccessToken({ id: 91, token_version: 0 });
+    const headers = { authorization: `Bearer ${token}` };
+    const commentsResponse = await fetch(`${baseUrl}/api/community/posts/1/comments`, { headers });
     assert.equal(commentsResponse.status, 200);
     assert.deepEqual((await commentsResponse.json()).comments, []);
 
-    const threadResponse = await fetch(`${baseUrl}/api/forums/threads/70`);
+    const threadResponse = await fetch(`${baseUrl}/api/forums/threads/70`, { headers });
     assert.equal(threadResponse.status, 404);
 
-    const token = createAccessToken({ id: 91, token_version: 0 });
     const hiddenThreadReply = await fetch(`${baseUrl}/api/forums/threads/70/replies`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -691,7 +818,7 @@ test("moderation-hidden comments and forum content are excluded from public read
     });
     assert.equal(hiddenThreadReply.status, 404);
 
-    const nestedRepliesResponse = await fetch(`${baseUrl}/api/forums/replies/60/nested`);
+    const nestedRepliesResponse = await fetch(`${baseUrl}/api/forums/replies/60/nested`, { headers });
     assert.equal(nestedRepliesResponse.status, 200);
     assert.deepEqual((await nestedRepliesResponse.json()).replies, []);
   } finally {
@@ -863,7 +990,7 @@ test("social unread-message statistics include only messages in the user's conve
 test("mention creation validates stored authorship, recipients, and actual text before writing", async () => {
   const originalExecute = pool.execute;
   let contentOwnerId = 71;
-  let contentText = "Hello @Target Member";
+  let contentText = "Hello @FX-BBBBBBBBBBBBBBBBBBBBBBBB";
   let requestedRecipientStatus = "active";
   let messageParticipants = [71, 72];
   let messageSenderId = 71;
@@ -875,7 +1002,10 @@ test("mention creation validates stored authorship, recipients, and actual text 
     if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
       const id = Number(params[0]);
       return [[{
-        id, name: id === 71 ? "Author" : "Target Member", email: "test@example.com",
+        id,
+        public_id: id === 71 ? "FX-AAAAAAAAAAAAAAAAAAAAAAAA" : "FX-BBBBBBBBBBBBBBBBBBBBBBBB",
+        name: id === 71 ? "Author" : "Target Member",
+        email: "test@example.com",
         role: "member", status: "active", token_version: 0,
       }], []];
     }
@@ -891,9 +1021,11 @@ test("mention creation validates stored authorship, recipients, and actual text 
         user_1_id: messageParticipants[0], user_2_id: messageParticipants[1],
       }], []];
     }
-    if (sql.includes("SELECT id, name FROM users")) {
+    if (sql.includes("SELECT id, public_id FROM users")) {
       return [params.map((id) => ({
-        id: Number(id), name: "Target Member", status: requestedRecipientStatus,
+        id: Number(id),
+        public_id: "FX-BBBBBBBBBBBBBBBBBBBBBBBB",
+        status: requestedRecipientStatus,
       })).filter(({ status }) => status === "active"), []];
     }
     if (sql.includes("INSERT INTO post_mentions")) {
@@ -946,7 +1078,7 @@ test("mention creation validates stored authorship, recipients, and actual text 
     assert.equal(notificationInserts, 0);
 
     messageSenderId = 71;
-    contentText = "Hello @Target Member";
+    contentText = "Hello @FX-BBBBBBBBBBBBBBBBBBBBBBBB";
     assert.equal((await mention("message", 14, 73)).status, 403);
     assert.equal(mentionInserts, 0);
     assert.equal(notificationInserts, 0);
@@ -1024,9 +1156,19 @@ test("user analytics and insights require owner or administrator access", async 
 
 test("public active-user analytics expose aggregate counts only", async () => {
   const originalExecute = pool.execute;
-  pool.execute = async (query) => {
-    assert.match(String(query), /COUNT\(\*\).*SUM\(threads_created\)/s);
-    assert.doesNotMatch(String(query), /SELECT \*|u\.name|user_id/i);
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: Number(params[0]),
+        public_id: "FX-AAAAAAAAAAAAAAAAAAAAAAAA",
+        role: "member",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    assert.match(sql, /COUNT\(\*\).*SUM\(threads_created\)/s);
+    assert.doesNotMatch(sql, /SELECT \*|u\.name|user_id/i);
     return [[{
       active_users: 3,
       threads_created: 4,
@@ -1036,7 +1178,10 @@ test("public active-user analytics expose aggregate counts only", async () => {
   };
 
   try {
-    const response = await fetch(`${baseUrl}/api/analytics/active-users`);
+    const token = createAccessToken({ id: 61, token_version: 0 });
+    const response = await fetch(`${baseUrl}/api/analytics/active-users`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       active_users: 3,
@@ -1056,10 +1201,22 @@ test("profile post pagination is strictly validated and rate limited", async () 
   const originalExecute = pool.execute;
   let postQueryCount = 0;
   pool.execute = async (query, params = []) => {
-    assert.match(String(query), /FROM posts p/);
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: Number(params[0]),
+        public_id: "FX-AAAAAAAAAAAAAAAAAAAAAAAA",
+        role: "member",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    assert.match(sql, /FROM posts p/);
     postQueryCount += 1;
     return [[], []];
   };
+  const token = createAccessToken({ id: 42, token_version: 0 });
+  const headers = { authorization: `Bearer ${token}` };
 
   try {
     for (const query of [
@@ -1074,12 +1231,12 @@ test("profile post pagination is strictly validated and rate limited", async () 
       "offset=1.5",
       "limit=1&limit=2",
     ]) {
-      const response = await fetch(`${baseUrl}/api/users/42/posts?${query}`);
+      const response = await fetch(`${baseUrl}/api/users/42/posts?${query}`, { headers });
       assert.equal(response.status, 400, query);
     }
     assert.equal(postQueryCount, 0);
 
-    const validResponse = await fetch(`${baseUrl}/api/users/42/posts`);
+    const validResponse = await fetch(`${baseUrl}/api/users/42/posts`, { headers });
     assert.equal(validResponse.status, 200);
     assert.deepEqual(await validResponse.json(), { posts: [] });
     assert.equal(postQueryCount, 1);
@@ -1087,7 +1244,7 @@ test("profile post pagination is strictly validated and rate limited", async () 
     let rateLimited = false;
     for (let request = 0; request < 70; request += 1) {
       const response = await fetch(`${baseUrl}/api/users/42/posts?limit=20`, {
-        headers: { "x-forwarded-for": `198.51.100.${request + 1}` },
+        headers: { ...headers, "x-forwarded-for": `198.51.100.${request + 1}` },
       });
       if (response.status === 429) {
         rateLimited = true;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
-import { getAuthHeaders } from "../../lib/auth-utils";
+import { authenticatedFetch } from "../../lib/auth-utils";
+import { Icon } from "../ui/icon";
 
 interface Conversation {
   id: number;
@@ -19,12 +20,14 @@ interface Message {
   sender_public_id: string;
 }
 
+interface DirectMessagesProps {
+  focusLookup?: boolean;
+  onSelectedMemberChange?: (publicId: string | null) => void;
+  onUnreadCountChange?: (count: number) => void;
+}
+
 async function sessionFetch(input: RequestInfo | URL, init?: RequestInit) {
-  const response = await fetch(input, {
-    ...init,
-    credentials: "include",
-    headers: { ...getAuthHeaders(), ...init?.headers },
-  });
+  const response = await authenticatedFetch(input, init);
   if (!response.ok) {
     const result = await response.json().catch(() => ({})) as { error?: string };
     throw new Error(result.error ?? `Request failed (${response.status}).`);
@@ -32,7 +35,21 @@ async function sessionFetch(input: RequestInfo | URL, init?: RequestInit) {
   return response;
 }
 
-export function DirectMessages() {
+function formatConversationTime(value: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const isToday = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString([], isToday
+    ? { hour: "numeric", minute: "2-digit" }
+    : { month: "short", day: "numeric" });
+}
+
+export function DirectMessages({
+  focusLookup = false,
+  onSelectedMemberChange,
+  onUnreadCountChange,
+}: DirectMessagesProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -43,8 +60,15 @@ export function DirectMessages() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [conversationQuery, setConversationQuery] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const lookupInputRef = useRef<HTMLInputElement>(null);
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedId) ?? null;
+  const visibleConversations = conversations.filter((conversation) => {
+    const query = conversationQuery.trim().toLowerCase();
+    return !query || conversation.other_public_id.toLowerCase().includes(query)
+      || (conversation.last_message ?? "").toLowerCase().includes(query);
+  });
 
   const fetchConversations = useCallback(async () => {
     const response = await sessionFetch(`${API_URL}/api/social/conversations?limit=100`);
@@ -116,6 +140,18 @@ export function DirectMessages() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  useEffect(() => {
+    onSelectedMemberChange?.(selectedConversation?.other_public_id ?? null);
+  }, [onSelectedMemberChange, selectedConversation?.other_public_id]);
+
+  useEffect(() => {
+    onUnreadCountChange?.(conversations.reduce((total, conversation) => total + Number(conversation.unread_count || 0), 0));
+  }, [conversations, onUnreadCountChange]);
+
+  useEffect(() => {
+    if (focusLookup && !loading) lookupInputRef.current?.focus();
+  }, [focusLookup, loading]);
 
   async function copyMemberId() {
     try {
@@ -200,12 +236,22 @@ export function DirectMessages() {
         <form className="dm-start-form" onSubmit={startConversation}>
           <label htmlFor="dm-member-id">Start a private chat</label>
           <div>
-            <input id="dm-member-id" value={lookupId} onChange={(event) => setLookupId(event.target.value)} placeholder="Enter exact ID (FX-...)" autoComplete="off" />
+            <input ref={lookupInputRef} id="dm-member-id" value={lookupId} onChange={(event) => setLookupId(event.target.value)} placeholder="Enter exact ID (FX-...)" autoComplete="off" />
             <button type="submit" disabled={!lookupId.trim()}>Find</button>
           </div>
         </form>
+        <label className="dm-search">
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            value={conversationQuery}
+            onChange={(event) => setConversationQuery(event.target.value)}
+            placeholder="Search private chats"
+            aria-label="Search conversations"
+          />
+        </label>
         <div className="dm-conversation-list">
-          {conversations.length ? conversations.map((conversation) => (
+          {visibleConversations.length ? visibleConversations.map((conversation) => (
             <button
               type="button"
               key={conversation.id}
@@ -217,9 +263,10 @@ export function DirectMessages() {
                 <strong>{conversation.other_public_id}</strong>
                 <small>{conversation.last_message || "Start your conversation"}</small>
               </span>
+              <span className="dm-conversation-time">{formatConversationTime(conversation.last_message_at)}</span>
               {Number(conversation.unread_count) > 0 && <span className="dm-unread">{conversation.unread_count}</span>}
             </button>
-          )) : <p className="dm-empty-list">No chats yet. Start one with a member ID.</p>}
+          )) : <p className="dm-empty-list">{conversations.length ? "No conversations match that search." : "No chats yet. Start one with a member ID."}</p>}
         </div>
       </aside>
 
@@ -241,7 +288,20 @@ export function DirectMessages() {
             <div ref={messagesEndRef} />
           </div>
           <form className="dm-compose" onSubmit={sendMessage}>
-            <input aria-label="Message" value={messageText} onChange={(event) => setMessageText(event.target.value)} placeholder="Write a message..." maxLength={4000} />
+            <textarea
+              aria-label="Message"
+              value={messageText}
+              onChange={(event) => setMessageText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder="Write a message…"
+              maxLength={4000}
+              rows={1}
+            />
             <button type="submit" disabled={!messageText.trim() || sending}>{sending ? "Sending..." : "Send"}</button>
           </form>
         </> : (

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { optionalUser, requireUser } from "../auth.js";
+import { requireUser } from "../auth.js";
 import { createNotification } from "../utils/notifications.js";
 import { findActivePostingBan } from "../utils/community-moderation.js";
 import { parseLimitOffset } from "../utils/pagination.js";
@@ -11,17 +11,17 @@ const publicPostVisibility = `COALESCE(p.is_reported, FALSE) = FALSE
   AND COALESCE(p.moderation_status, 'approved') = 'approved'`;
 
 // Get all posts (community feed)
-router.get("/posts", async (req, res, next) => {
+router.get("/posts", requireUser, async (req, res, next) => {
   const pagination = parseLimitOffset(req.query, { defaultLimit: 20, maxLimit: 50 });
   if ("error" in pagination) {
     res.status(400).json({ error: pagination.error });
     return;
   }
   try {
-    const [posts] = await pool.execute(
+    const [posts] = await pool.query(
       `SELECT 
         p.id, p.content, p.post_type, p.image_url, p.created_at,
-        u.id as user_id, u.name as user_name,
+        u.id as user_id, u.public_id as user_name,
         COUNT(DISTINCT pr.id) as reaction_count,
         COUNT(DISTINCT pc.id) as comment_count
        FROM posts p
@@ -29,7 +29,7 @@ router.get("/posts", async (req, res, next) => {
        LEFT JOIN post_reactions pr ON p.id = pr.post_id
        LEFT JOIN post_comments pc ON p.id = pc.post_id
        WHERE ${publicPostVisibility}
-       GROUP BY p.id, u.id, u.name
+       GROUP BY p.id, u.id, u.public_id
        ORDER BY p.created_at DESC
        LIMIT ? OFFSET ?`,
       [pagination.limit + 1, pagination.offset]
@@ -74,14 +74,14 @@ router.post("/posts", requireUser, async (req, res, next) => {
 });
 
 // Get post by ID with details
-router.get("/posts/:postId", async (req, res, next) => {
+router.get("/posts/:postId", requireUser, async (req, res, next) => {
   try {
     const { postId } = req.params;
     
     const [posts] = await pool.execute(
       `SELECT 
         p.id, p.content, p.post_type, p.image_url, p.created_at,
-        u.id as user_id, u.name as user_name
+        u.id as user_id, u.public_id as user_name
        FROM posts p
        JOIN users u ON p.user_id = u.id
        WHERE p.id = ? AND ${publicPostVisibility}`,
@@ -133,7 +133,7 @@ router.post("/posts/:postId/react", requireUser, async (req, res, next) => {
           postId,
           "post",
           "Someone reacted to your post",
-          `${req.user.name} reacted to your post.`,
+          `${req.user.public_id} reacted to your post.`,
           req.user.id,
         );
       }
@@ -162,7 +162,7 @@ router.delete("/posts/:postId/react", requireUser, async (req, res, next) => {
 });
 
 // Get comments for a post
-router.get("/posts/:postId/comments", optionalUser, async (req, res, next) => {
+router.get("/posts/:postId/comments", requireUser, async (req, res, next) => {
   try {
     const { postId } = req.params;
     const isAdmin = req.user?.role === "admin";
@@ -178,7 +178,7 @@ router.get("/posts/:postId/comments", optionalUser, async (req, res, next) => {
     const [comments] = await pool.execute(
       `SELECT 
         c.id, c.content, c.created_at,
-        u.id as user_id, u.name as user_name
+        u.id as user_id, u.public_id as user_name
        FROM post_comments c
        JOIN users u ON c.user_id = u.id
        WHERE c.post_id = ?
@@ -231,7 +231,7 @@ router.post("/posts/:postId/comments", requireUser, async (req, res, next) => {
         postId,
         "post",
         "New comment on your post",
-        `${req.user.name}: ${content.trim().slice(0, 240)}`,
+        `${req.user.public_id}: ${content.trim().slice(0, 240)}`,
         req.user.id,
       );
     }
@@ -303,7 +303,7 @@ router.get("/bookmarks", requireUser, async (req, res, next) => {
     const [posts] = await pool.execute(
       `SELECT 
         p.id, p.content, p.post_type, p.image_url, p.created_at,
-        u.id as user_id, u.name as user_name,
+        u.id as user_id, u.public_id as user_name,
         b.created_at as bookmarked_at
        FROM post_bookmarks b
        JOIN posts p ON b.post_id = p.id

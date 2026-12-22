@@ -9,7 +9,7 @@ const router = Router();
 // ============================================
 
 // GET /api/analytics/trending - Get trending content
-router.get("/trending", async (req, res, next) => {
+router.get("/trending", requireUser, async (req, res, next) => {
   try {
     const { time_window = "24h", limit = 20 } = req.query;
 
@@ -42,7 +42,7 @@ router.get("/trending", async (req, res, next) => {
 });
 
 // GET /api/analytics/trending/threads - Get trending threads
-router.get("/trending/threads", async (req, res, next) => {
+router.get("/trending/threads", requireUser, async (req, res, next) => {
   try {
     const { limit = 20 } = req.query;
 
@@ -66,7 +66,7 @@ router.get("/trending/threads", async (req, res, next) => {
 });
 
 // GET /api/analytics/trending/topics - Get trending topics
-router.get("/trending/topics", async (req, res, next) => {
+router.get("/trending/topics", requireUser, async (req, res, next) => {
   try {
     const { limit = 20 } = req.query;
 
@@ -148,7 +148,7 @@ router.get("/users/:userId", requireUser, async (req, res, next) => {
 });
 
 // GET /api/analytics/active-users - Get anonymized activity totals
-router.get("/active-users", async (req, res, next) => {
+router.get("/active-users", requireUser, async (req, res, next) => {
   try {
     try {
       const [[activity]] = await pool.execute(
@@ -185,7 +185,7 @@ router.get("/active-users", async (req, res, next) => {
 // ============================================
 
 // GET /api/analytics/community/metrics - Get community metrics
-router.get("/community/metrics", async (req, res, next) => {
+router.get("/community/metrics", requireUser, async (req, res, next) => {
   try {
     // Total users
     const [[totalUsers]] = await pool.execute(
@@ -233,7 +233,7 @@ router.get("/community/metrics", async (req, res, next) => {
 });
 
 // GET /api/analytics/community/health - Get community health
-router.get("/community/health", async (req, res, next) => {
+router.get("/community/health", requireUser, async (req, res, next) => {
   try {
     // Get latest health record
     const [health] = await pool.execute(
@@ -281,7 +281,7 @@ router.get("/community/health", async (req, res, next) => {
 // ============================================
 
 // GET /api/analytics/timeline - Get engagement timeline
-router.get("/timeline", async (req, res, next) => {
+router.get("/timeline", requireUser, async (req, res, next) => {
   try {
     const { days = 30 } = req.query;
 
@@ -325,7 +325,7 @@ router.get("/recommendations/users", requireUser, async (req, res, next) => {
     const userId = req.user.id;
 
     const [recommendations] = await pool.execute(
-      `SELECT ur.*, u.name as recommended_name
+      `SELECT ur.*, u.public_id as recommended_name
        FROM user_recommendations ur
        JOIN users u ON ur.recommended_user_id = u.id
        WHERE ur.user_id = ?

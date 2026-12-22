@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { optionalUser, requireUser } from "../auth.js";
+import { requireUser } from "../auth.js";
 import { createNotification, createNotificationForUsers } from "../utils/notifications.js";
 import { findActivePostingBan } from "../utils/community-moderation.js";
+import { parseLimitOffset } from "../utils/pagination.js";
 
 const router = Router();
 const threadVisibility = (isAdmin) => isAdmin ? "TRUE" : `NOT EXISTS (
@@ -21,7 +22,7 @@ const replyVisibility = (isAdmin) => isAdmin ? "TRUE" : `NOT EXISTS (
 // ============================================
 
 // GET /api/forums - List all forum categories with thread counts
-router.get("/", optionalUser, async (req, res, next) => {
+router.get("/", requireUser, async (req, res, next) => {
   try {
     const publicThreadVisibility = threadVisibility(req.user?.role === "admin");
     const [categories] = await pool.execute(
@@ -54,11 +55,15 @@ router.get("/", optionalUser, async (req, res, next) => {
 });
 
 // GET /api/forums/:category/threads - List threads in category
-router.get("/:category/threads", optionalUser, async (req, res, next) => {
+router.get("/:category/threads", requireUser, async (req, res, next) => {
   try {
     const { category } = req.params;
-    const { limit = 20, offset = 0, sort = "recent" } = req.query;
+    const { sort = "recent" } = req.query;
     const publicThreadVisibility = threadVisibility(req.user?.role === "admin");
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 20, maxLimit: 100 });
+    if ("error" in pagination) {
+      return res.status(400).json({ error: pagination.error });
+    }
 
     // Validate category
     const validCategories = ['market_analysis', 'trading_strategies', 'news_and_events', 'tools_and_resources', 'general_discussion'];
@@ -71,15 +76,15 @@ router.get("/:category/threads", optionalUser, async (req, res, next) => {
     if (sort === "active") orderBy = "dt.last_reply_at DESC";
     if (sort === "pinned") orderBy = "dt.is_pinned DESC, dt.created_at DESC";
 
-    const [threads] = await pool.execute(
+    const [threads] = await pool.query(
       `SELECT 
         dt.id,
         dt.title,
         dt.description,
         dt.category,
         dt.created_by,
-        u.name as creator_name,
-        u.avatar_url,
+        u.public_id as creator_name,
+        NULL as avatar_url,
         dt.created_at,
         COALESCE(COUNT(DISTINCT tv.user_id), 0) as view_count,
         dt.reply_count,
@@ -90,10 +95,12 @@ router.get("/:category/threads", optionalUser, async (req, res, next) => {
        JOIN users u ON dt.created_by = u.id
        LEFT JOIN thread_views tv ON dt.id = tv.thread_id
        WHERE dt.category = ? AND ${publicThreadVisibility}
-       GROUP BY dt.id
+       GROUP BY dt.id, dt.title, dt.description, dt.category, dt.created_by,
+                u.public_id, dt.created_at, dt.reply_count, dt.last_reply_at,
+                dt.is_pinned, dt.is_locked
        ORDER BY ${orderBy}
        LIMIT ? OFFSET ?`,
-      [category, parseInt(limit), parseInt(offset)]
+      [category, pagination.limit, pagination.offset]
     );
 
     const [[countResult]] = await pool.execute(
@@ -105,8 +112,8 @@ router.get("/:category/threads", optionalUser, async (req, res, next) => {
     res.json({
       threads,
       total: countResult.count,
-      limit: parseInt(limit),
-      offset: parseInt(offset)
+      limit: pagination.limit,
+      offset: pagination.offset
     });
   } catch (error) {
     next(error);
@@ -161,7 +168,7 @@ router.post("/:category/threads", requireUser, async (req, res, next) => {
 });
 
 // GET /api/forums/threads/:threadId - Get thread detail with replies
-router.get("/threads/:threadId", optionalUser, async (req, res, next) => {
+router.get("/threads/:threadId", requireUser, async (req, res, next) => {
   try {
     const { threadId } = req.params;
     const currentUserId = req.user?.id;
@@ -177,9 +184,9 @@ router.get("/threads/:threadId", optionalUser, async (req, res, next) => {
         dt.description,
         dt.category,
         dt.created_by,
-        u.name as creator_name,
-        u.avatar_url as creator_avatar,
-        u.experience_level,
+        u.public_id as creator_name,
+        NULL as creator_avatar,
+        NULL as experience_level,
         dt.created_at,
         dt.updated_at,
         dt.view_count,
@@ -224,9 +231,9 @@ router.get("/threads/:threadId", optionalUser, async (req, res, next) => {
         dr.id,
         dr.thread_id,
         dr.user_id,
-        u.name as user_name,
-        u.avatar_url as user_avatar,
-        u.experience_level,
+        u.public_id as user_name,
+        NULL as user_avatar,
+        NULL as experience_level,
         dr.content,
         dr.reply_to_id,
         dr.created_at,
@@ -238,7 +245,7 @@ router.get("/threads/:threadId", optionalUser, async (req, res, next) => {
        LEFT JOIN reply_helpful_votes rhv ON dr.id = rhv.reply_id
        WHERE dr.thread_id = ? AND dr.reply_to_id IS NULL
          AND ${publicReplyVisibility}
-       GROUP BY dr.id, dr.thread_id, dr.user_id, u.id, u.name, u.avatar_url, u.experience_level, 
+       GROUP BY dr.id, dr.thread_id, dr.user_id, u.id, u.public_id,
                 dr.content, dr.reply_to_id, dr.created_at, dr.updated_at, dr.is_solution
        ORDER BY dr.is_solution DESC, dr.helpful_count DESC, dr.created_at ASC`,
       [threadId]
@@ -355,7 +362,7 @@ router.post("/threads/:threadId/replies", requireUser, async (req, res, next) =>
       "SELECT user_id FROM thread_subscriptions WHERE thread_id = ? AND user_id <> ? AND user_id <> ?",
       [threadId, req.user.id, threads[0].created_by],
     );
-    const summary = `${req.user.name}: ${content.trim().slice(0, 240)}`;
+    const summary = `${req.user.public_id}: ${content.trim().slice(0, 240)}`;
     if (Number(threads[0].created_by) !== Number(req.user.id)) {
       await createNotification(
         threads[0].created_by,
@@ -405,7 +412,7 @@ router.post("/threads/:threadId/replies", requireUser, async (req, res, next) =>
 });
 
 // GET /api/forums/replies/:replyId/nested - Get nested replies
-router.get("/replies/:replyId/nested", optionalUser, async (req, res, next) => {
+router.get("/replies/:replyId/nested", requireUser, async (req, res, next) => {
   try {
     const { replyId } = req.params;
     const publicReplyVisibility = replyVisibility(req.user?.role === "admin");
@@ -420,9 +427,9 @@ router.get("/replies/:replyId/nested", optionalUser, async (req, res, next) => {
         dr.id,
         dr.thread_id,
         dr.user_id,
-        u.name as user_name,
-        u.avatar_url as user_avatar,
-        u.experience_level,
+        u.public_id as user_name,
+        NULL as user_avatar,
+        NULL as experience_level,
         dr.content,
         dr.created_at,
         dr.is_solution,
@@ -684,7 +691,7 @@ router.delete("/threads/:threadId/subscribe", requireUser, async (req, res, next
 });
 
 // GET /api/forums/threads/:threadId/subscribers - Get subscriber count
-router.get("/threads/:threadId/subscribers", async (req, res, next) => {
+router.get("/threads/:threadId/subscribers", requireUser, async (req, res, next) => {
   try {
     const { threadId } = req.params;
 
@@ -704,25 +711,29 @@ router.get("/threads/:threadId/subscribers", async (req, res, next) => {
 // ============================================
 
 // GET /api/forums/search - Search threads
-router.get("/search", optionalUser, async (req, res, next) => {
+router.get("/search", requireUser, async (req, res, next) => {
   try {
-    const { query, limit = 10 } = req.query;
+    const { query } = req.query;
     const publicThreadVisibility = threadVisibility(req.user?.role === "admin");
 
     if (!query || query.length < 2) {
       return res.status(400).json({ error: "Search query must be at least 2 characters" });
     }
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 10, maxLimit: 50, maxOffset: 0 });
+    if ("error" in pagination) {
+      return res.status(400).json({ error: pagination.error });
+    }
 
     const searchTerm = `%${query}%`;
 
-    const [results] = await pool.execute(
+    const [results] = await pool.query(
       `SELECT 
         dt.id,
         dt.title,
         dt.description,
         dt.category,
         dt.created_by,
-        u.name as creator_name,
+        u.public_id as creator_name,
         dt.created_at,
         dt.reply_count,
         dt.view_count
@@ -732,7 +743,7 @@ router.get("/search", optionalUser, async (req, res, next) => {
          AND ${publicThreadVisibility}
        ORDER BY dt.created_at DESC
        LIMIT ?`,
-      [searchTerm, searchTerm, parseInt(limit)]
+      [searchTerm, searchTerm, pagination.limit]
     );
 
     res.json({ results });
@@ -742,19 +753,22 @@ router.get("/search", optionalUser, async (req, res, next) => {
 });
 
 // GET /api/forums/trending - Get trending threads
-router.get("/trending", optionalUser, async (req, res, next) => {
+router.get("/trending", requireUser, async (req, res, next) => {
   try {
-    const { limit = 10 } = req.query;
+    const pagination = parseLimitOffset(req.query, { defaultLimit: 10, maxLimit: 50, maxOffset: 0 });
+    if ("error" in pagination) {
+      return res.status(400).json({ error: pagination.error });
+    }
     const publicThreadVisibility = threadVisibility(req.user?.role === "admin");
 
-    const [threads] = await pool.execute(
+    const [threads] = await pool.query(
       `SELECT 
         dt.id,
         dt.title,
         dt.category,
         dt.created_by,
-        u.name as creator_name,
-        u.avatar_url,
+        u.public_id as creator_name,
+        NULL as avatar_url,
         dt.created_at,
         dt.reply_count,
         dt.view_count,
@@ -765,7 +779,7 @@ router.get("/trending", optionalUser, async (req, res, next) => {
          AND ${publicThreadVisibility}
        ORDER BY activity_score DESC
        LIMIT ?`,
-      [parseInt(limit)]
+      [pagination.limit]
     );
 
     res.json({ threads });

@@ -3,6 +3,7 @@ export type Account = {
   name: string;
   email: string;
   role: "member" | "admin";
+  public_id?: string;
 };
 
 export type Course = {

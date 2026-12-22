@@ -99,6 +99,12 @@ export function authenticatedFetch(input: RequestInfo | URL, init: RequestInit =
     ...init,
     credentials: init.credentials ?? "include",
     headers,
+  }).then((response) => {
+    if (response.status === 401 && typeof window !== "undefined") {
+      clearAuthData();
+      window.location.assign("/");
+    }
+    return response;
   });
 }
 

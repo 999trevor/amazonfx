@@ -18,6 +18,8 @@ const navigation: { label: string; icon: IconName }[] = [
 ];
 
 export function Sidebar({ active, onSelect, account, collapsed }: { active: string; onSelect: (label: string) => void; account: Account | null; collapsed: boolean }) {
+  const memberId = active === "Community" ? account?.public_id : null;
+  const displayName = memberId ?? account?.name;
   return (
     <aside id="dashboard-sidebar" className="sidebar" aria-hidden={collapsed} inert={collapsed}>
       <a className="brand-link" href="#overview" onClick={() => onSelect("Overview")} aria-label="AmazonFX overview"><BrandMark /></a>
@@ -38,8 +40,8 @@ export function Sidebar({ active, onSelect, account, collapsed }: { active: stri
           <button onClick={() => onSelect("Courses")} className="upgrade-link">Explore courses <Icon name="chevron" size={14} /></button>
         </div>
         <div className="sidebar-user">
-          <div className="avatar">{account ? account.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() : "AF"}</div>
-          <div className="sidebar-user-copy"><strong>{account?.name ?? "Guest learner"}</strong><span>{account ? `${account.role} account` : "Preview mode"}</span></div>
+          <div className="avatar">{displayName ? (memberId ? memberId.slice(-2) : displayName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()) : "AF"}</div>
+          <div className="sidebar-user-copy"><strong>{displayName ?? "Guest learner"}</strong><span>{account ? (memberId ? "Anonymous member ID" : `${account.role} account`) : "Preview mode"}</span></div>
           <button className="user-menu" aria-label="Open account settings" onClick={() => onSelect("Settings")}>•••</button>
         </div>
       </div>

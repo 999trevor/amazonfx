@@ -35,6 +35,10 @@ export function Topbar({
   const [unreadCount, setUnreadCount] = useState<number | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchMessage, setSearchMessage] = useState("");
+  const displayName = active === "Community" ? account?.public_id ?? "FX Member" : account?.name;
+  const avatarLabel = active === "Community"
+    ? (displayName ?? "FX").slice(-2)
+    : displayName?.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   useEffect(() => {
     if (!account) {
@@ -131,9 +135,9 @@ export function Topbar({
           <span className="topbar-divider" />
           {account
             ? <div className="account-menu-wrap">
-                <button className="topbar-profile" onClick={() => setAccountMenuOpen(!accountMenuOpen)} aria-label="Open account menu" aria-expanded={accountMenuOpen}><span className="avatar avatar-small">{account.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><span>{account.name}</span><Icon name="chevron" size={14} /></button>
+                <button className="topbar-profile" onClick={() => setAccountMenuOpen(!accountMenuOpen)} aria-label="Open account menu" aria-expanded={accountMenuOpen}><span className="avatar avatar-small">{avatarLabel}</span><span>{displayName}</span><Icon name="chevron" size={14} /></button>
                 {accountMenuOpen && <div className="account-popover">
-                  <div className="account-popover-heading"><strong>{account.name}</strong><span>{account.email}</span></div>
+                  <div className="account-popover-heading"><strong>{displayName}</strong><span>{active === "Community" ? "Anonymous member ID" : account.email}</span></div>
                   <button onClick={() => { setAccountMenuOpen(false); onEditProfile(); }}>Edit profile</button>
                   <button onClick={() => { setAccountMenuOpen(false); onSignOut(); }}>Sign out</button>
                 </div>}

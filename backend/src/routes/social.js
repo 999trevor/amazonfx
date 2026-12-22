@@ -92,7 +92,7 @@ router.post("/mentions", requireUser, async (req, res, next) => {
 
     const recipientPlaceholders = uniqueRecipientIds.map(() => "?").join(", ");
     const [recipients] = await pool.execute(
-      `SELECT id, name FROM users
+      `SELECT id, public_id FROM users
        WHERE status = 'active' AND id IN (${recipientPlaceholders})`,
       uniqueRecipientIds,
     );
@@ -100,7 +100,7 @@ router.post("/mentions", requireUser, async (req, res, next) => {
     if (uniqueRecipientIds.some((id) => !recipientById.has(id))) {
       return res.status(400).json({ error: "Mention recipients must be active users." });
     }
-    if (uniqueRecipientIds.some((id) => !containsMention(content, recipientById.get(id).name))) {
+    if (uniqueRecipientIds.some((id) => !containsMention(content, recipientById.get(id).public_id))) {
       return res.status(400).json({ error: "Each recipient must be mentioned in the stored content." });
     }
 
@@ -119,7 +119,7 @@ router.post("/mentions", requireUser, async (req, res, next) => {
           post_id,
           post_type === "thread" ? "thread" : post_type === "message" ? "message" : "reply",
           "You were mentioned",
-          `${req.user.name} mentioned you in a ${post_type}.`,
+          `${req.user.public_id} mentioned you in a ${post_type}.`,
           req.user.id,
         );
         results.push(userId);
@@ -139,7 +139,7 @@ router.get("/mentions", requireUser, async (req, res, next) => {
   try {
     const { limit = 20, offset = 0, unread_only = false } = req.query;
 
-    let query = `SELECT pm.*, u.name as mentioned_by_name
+    let query = `SELECT pm.*, u.public_id as mentioned_by_name
                 FROM post_mentions pm
                 JOIN users u ON pm.mentioned_by = u.id
                 WHERE pm.mentioned_user_id = ?`;
@@ -191,8 +191,8 @@ router.get("/mentions/autocomplete/:query", requireUser, async (req, res, next) 
     const searchTerm = `${query}%`;
 
     const [users] = await pool.execute(
-      `SELECT id, name FROM users 
-       WHERE name LIKE ? AND id != ?
+      `SELECT id, public_id as name FROM users
+       WHERE public_id LIKE ? AND id != ?
        LIMIT 10`,
       [searchTerm, req.user.id]
     );
@@ -241,7 +241,7 @@ router.post("/hashtags", requireUser, async (req, res, next) => {
 });
 
 // GET /api/social/hashtags/trending - Get trending hashtags
-router.get("/hashtags/trending", async (req, res, next) => {
+router.get("/hashtags/trending", requireUser, async (req, res, next) => {
   try {
     const { limit = 20 } = req.query;
 
@@ -257,7 +257,7 @@ router.get("/hashtags/trending", async (req, res, next) => {
 });
 
 // GET /api/social/hashtags/:tag - Get posts with hashtag
-router.get("/hashtags/:tag", async (req, res, next) => {
+router.get("/hashtags/:tag", requireUser, async (req, res, next) => {
   try {
     const { tag } = req.params;
     const { limit = 20, offset = 0 } = req.query;
@@ -577,7 +577,7 @@ router.post("/conversations/:id/archive", requireUser, async (req, res, next) =>
 // ============================================
 
 // GET /api/social/badges/:userId - Get user's badges
-router.get("/badges/:userId", async (req, res, next) => {
+router.get("/badges/:userId", requireUser, async (req, res, next) => {
   try {
     const { userId } = req.params;
 

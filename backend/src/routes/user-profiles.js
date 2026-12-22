@@ -28,7 +28,7 @@ function parsePaginationValue(value, defaultValue, maximum) {
 // ============================================
 
 // GET /api/users/:userId/profile - Get user profile with stats
-router.get("/:userId/profile", async (req, res, next) => {
+router.get("/:userId/profile", requireUser, async (req, res, next) => {
   try {
     const { userId } = req.params;
     const currentUserId = req.user?.id;
@@ -36,12 +36,8 @@ router.get("/:userId/profile", async (req, res, next) => {
     const [users] = await pool.execute(
       `SELECT 
         u.id,
-        u.name,
-        u.email,
-        u.bio,
-        u.avatar_url,
-        u.trading_focus,
-        u.experience_level,
+        u.public_id as name,
+        NULL as avatar_url,
         u.created_at,
         COALESCE(us.post_count, 0) as post_count,
         COALESCE(us.comment_count, 0) as comment_count,
@@ -64,11 +60,6 @@ router.get("/:userId/profile", async (req, res, next) => {
 
     const user = users[0];
     
-    // Don't expose email to other users
-    if (currentUserId !== parseInt(userId)) {
-      delete user.email;
-    }
-
     res.json({ user });
   } catch (error) {
     next(error);
@@ -138,7 +129,7 @@ router.put("/:userId/profile", requireUser, async (req, res, next) => {
 });
 
 // GET /api/users/:userId/posts - Get all posts by user
-router.get("/:userId/posts", publicPostsLimiter, async (req, res, next) => {
+router.get("/:userId/posts", requireUser, publicPostsLimiter, async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { limit, offset } = req.query;
@@ -157,8 +148,8 @@ router.get("/:userId/posts", publicPostsLimiter, async (req, res, next) => {
         p.image_url,
         p.created_at,
         u.id as user_id,
-        u.name as user_name,
-        u.avatar_url,
+        u.public_id as user_name,
+        NULL as avatar_url,
         COUNT(DISTINCT pr.id) as reaction_count,
         COUNT(DISTINCT pc.id) as comment_count
        FROM posts p
@@ -166,7 +157,7 @@ router.get("/:userId/posts", publicPostsLimiter, async (req, res, next) => {
        LEFT JOIN post_reactions pr ON p.id = pr.post_id
        LEFT JOIN post_comments pc ON p.id = pc.post_id
        WHERE p.user_id = ? AND ${publicPostVisibility}
-       GROUP BY p.id, u.id, u.name, u.avatar_url
+       GROUP BY p.id, u.id, u.public_id
        ORDER BY p.created_at DESC
        LIMIT ? OFFSET ?`,
       [userId, parsedLimit, parsedOffset]
@@ -224,7 +215,7 @@ router.post("/:userId/follow", requireUser, async (req, res, next) => {
       followerId,
       "user",
       "New follower",
-      `${req.user.name} started following you.`,
+      `${req.user.public_id} started following you.`,
       followerId,
     );
 
@@ -252,7 +243,7 @@ router.delete("/:userId/follow", requireUser, async (req, res, next) => {
 });
 
 // GET /api/users/:userId/followers - Get followers of a user
-router.get("/:userId/followers", async (req, res, next) => {
+router.get("/:userId/followers", requireUser, async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { limit = 20, offset = 0 } = req.query;
@@ -260,10 +251,8 @@ router.get("/:userId/followers", async (req, res, next) => {
     const [followers] = await pool.execute(
       `SELECT 
         u.id,
-        u.name,
-        u.avatar_url,
-        u.bio,
-        u.trading_focus,
+        u.public_id as name,
+        NULL as avatar_url,
         COALESCE(us.follower_count, 0) as follower_count
        FROM user_follows uf
        JOIN users u ON uf.follower_id = u.id
@@ -291,7 +280,7 @@ router.get("/:userId/followers", async (req, res, next) => {
 });
 
 // GET /api/users/:userId/following - Get users that a user is following
-router.get("/:userId/following", async (req, res, next) => {
+router.get("/:userId/following", requireUser, async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { limit = 20, offset = 0 } = req.query;
@@ -299,10 +288,8 @@ router.get("/:userId/following", async (req, res, next) => {
     const [following] = await pool.execute(
       `SELECT 
         u.id,
-        u.name,
-        u.avatar_url,
-        u.bio,
-        u.trading_focus,
+        u.public_id as name,
+        NULL as avatar_url,
         COALESCE(us.follower_count, 0) as follower_count
        FROM user_follows uf
        JOIN users u ON uf.following_id = u.id
@@ -339,9 +326,9 @@ router.get("/suggestions/discover", requireUser, async (req, res, next) => {
     const [suggestions] = await pool.execute(
       `SELECT 
         u.id,
-        u.name,
-        u.avatar_url,
-        u.bio,
+        u.public_id as name,
+        NULL as avatar_url,
+        NULL as bio,
         u.trading_focus,
         u.experience_level,
         COALESCE(us.follower_count, 0) as follower_count,
