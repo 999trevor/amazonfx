@@ -33,7 +33,7 @@ after(async () => {
   await pool.end();
 });
 
-test("admins can use either login pathway while the admin portal rejects members", async () => {
+test("members and admins use the shared login and the legacy admin endpoint is removed", async () => {
   const originalExecute = pool.execute;
   const originalVerifyIdToken = OAuth2Client.prototype.verifyIdToken;
   const passwordHash = await bcrypt.hash("valid-password-123", 4);
@@ -67,7 +67,7 @@ test("admins can use either login pathway while the admin portal rejects members
       const account = accounts.find(({ email }) => email === params[0]);
       return [account ? [{ ...account }] : [], []];
     }
-    throw new Error(`Unexpected admin-login test query: ${query}`);
+    throw new Error(`Unexpected shared-login test query: ${query}`);
   };
   OAuth2Client.prototype.verifyIdToken = async () => ({
     getPayload: () => ({
@@ -87,20 +87,20 @@ test("admins can use either login pathway while the admin portal rejects members
     assert.equal(mainLogin.status, 200);
     assert.equal((await mainLogin.json()).user.role, "admin");
 
-    const adminPortalLogin = await fetch(`${baseUrl}/api/auth/admin-login`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "trovenopige@gmail.com", password: "valid-password-123" }),
-    });
-    assert.equal(adminPortalLogin.status, 200);
-    assert.equal((await adminPortalLogin.json()).user.role, "admin");
-
-    const memberPortalLogin = await fetch(`${baseUrl}/api/auth/admin-login`, {
+    const memberLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: "member@example.com", password: "valid-password-123" }),
     });
-    assert.equal(memberPortalLogin.status, 403);
+    assert.equal(memberLogin.status, 200);
+    assert.equal((await memberLogin.json()).user.role, "member");
+
+    const removedAdminLogin = await fetch(`${baseUrl}/api/auth/admin-login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "trovenopige@gmail.com", password: "valid-password-123" }),
+    });
+    assert.equal(removedAdminLogin.status, 404);
 
     const googleLogin = await fetch(`${baseUrl}/api/auth/google`, {
       method: "POST",

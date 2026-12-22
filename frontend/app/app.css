@@ -1249,16 +1249,6 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   backdrop-filter: blur(10px); 
   transition: all 0.2s; 
 }
-.landing-admin {
-  background: rgba(237, 204, 122, 0.08);
-  border-color: rgba(237, 204, 122, 0.25);
-  color: var(--landing-accent);
-  margin-right: 0.5rem;
-}
-.landing-admin:hover {
-  background: rgba(237, 204, 122, 0.14);
-  border-color: rgba(237, 204, 122, 0.4);
-}
 .landing-signin:hover { 
   background: rgba(237, 204, 122, 0.16); 
   border-color: rgba(237, 204, 122, 0.4);

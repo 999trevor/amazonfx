@@ -1262,7 +1262,7 @@ test("active accounts can log in and inactive accounts cannot", async () => {
     for (const [path, email] of [
       ["/api/auth/login", "suspended@example.com"],
       ["/api/auth/login", "deleted@example.com"],
-      ["/api/auth/admin-login", "suspended-admin@example.com"],
+      ["/api/auth/login", "suspended-admin@example.com"],
     ]) {
       const response = await fetch(`${baseUrl}${path}`, {
         method: "POST",
@@ -1432,7 +1432,7 @@ test("status changes permanently revoke member and administrator sessions", asyn
     });
     assert.equal(protectedAdminResponse.status, 401);
 
-    const suspendedAdminLogin = await fetch(`${baseUrl}/api/auth/admin-login`, {
+    const suspendedAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: "old-admin@example.com", password: "valid-password-123" }),

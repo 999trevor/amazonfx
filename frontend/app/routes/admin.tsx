@@ -490,7 +490,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
             <div className="admin-account-menu">
               <button
                 onClick={() => {
-                  performLogout(() => navigate("/admin-login", { replace: true }));
+                  performLogout(() => navigate("/", { replace: true }));
                 }}
                 type="button"
               >
@@ -535,7 +535,7 @@ function AdminDashboardContent({ account }: { account: Account | null }) {
             <button
               className="admin-signout"
               type="button"
-              onClick={() => performLogout(() => navigate("/admin-login", { replace: true }))}
+              onClick={() => performLogout(() => navigate("/", { replace: true }))}
             >
               <Icon name="logout" size={15} />
               <span>Sign out</span>

@@ -231,7 +231,6 @@ export default function Landing() {
           <nav className="landing-nav" aria-label="Landing page navigation">
             <a href="#approach">Our approach</a>
             <a href="#learning">Learning paths</a>
-            <button className="landing-signin landing-admin" onClick={() => navigate("/admin-login")}>Admin</button>
             <button className="landing-signin" onClick={continueToDashboard}>{account ? "Open dashboard" : "Sign in"}</button>
           </nav>
         </div>

@@ -84,55 +84,6 @@ router.post("/register", authLimiter, async (req, res, next) => {
   }
 });
 
-router.post("/admin-login", authLimiter, async (req, res, next) => {
-  const parsed = credentialsSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Please provide a valid email and a password of at least 8 characters and no more than 72 UTF-8 bytes." });
-    return;
-  }
-
-  try {
-    const { email, password } = parsed.data;
-    const [users] = await pool.execute(
-      "SELECT id, name, email, password_hash, role, status, token_version, totp_secret, totp_enabled FROM users WHERE email = ? LIMIT 1",
-      [email],
-    );
-    const user = users[0];
-    const matches = await bcrypt.compare(password, user?.password_hash ?? dummyPasswordHash);
-    
-    if (!user || !matches || user.status !== "active") {
-      res.status(401).json({ error: "Email or password is incorrect." });
-      return;
-    }
-
-    // Check if user is admin
-    if (user.role !== "admin") {
-      res.status(403).json({ error: "Admin privileges required." });
-      return;
-    }
-
-    if (user.totp_enabled) {
-      const code = typeof req.body.twoFactorCode === "string" ? req.body.twoFactorCode.trim() : "";
-      if (!code) {
-        res.status(202).json({ requiresTwoFactor: true });
-        return;
-      }
-      const totp = new TOTP({ secret: Secret.fromBase32(user.totp_secret), digits: 6, period: 30 });
-      if (totp.validate({ token: code, window: 1 }) === null) {
-        res.status(401).json({ error: "The two-factor code is invalid." });
-        return;
-      }
-    }
-
-    const { password_hash: _passwordHash, status: _status, token_version: _tokenVersion, totp_secret: _totpSecret, totp_enabled: _totpEnabled, ...safeUser } = user;
-    const token = createAccessToken({ ...safeUser, token_version: _tokenVersion });
-    res.cookie("afx_session", token, sessionCookieOptions);
-    res.json({ user: safeUser, token });
-  } catch (error) {
-    next(error);
-  }
-});
-
 router.post("/login", authLimiter, async (req, res, next) => {
   const parsed = credentialsSchema.safeParse(req.body);
   if (!parsed.success) {
