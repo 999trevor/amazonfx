@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { API_URL } from "../../lib/api";
@@ -30,52 +30,86 @@ export function AuthGuard({
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState<Account | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const verifyAuth = async () => {
-      try {
-        const meResponse = await fetch(`${API_URL}/api/auth/me`, {
-          credentials: "include",
-          headers: getAuthHeaders(),
-          signal: controller.signal,
-        });
+  const verifyAuth = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const meResponse = await fetch(`${API_URL}/api/auth/me`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+        signal,
+      });
 
-        if (!meResponse.ok) {
-          // Session expired or invalid - clear all auth data and redirect
-          clearAuthData();
-          setIsLoading(false);
-          navigate("/", { replace: true });
-          return;
-        }
-
-        const data = await meResponse.json();
-        const userData = data.user as Account;
-
-        // Check admin requirement
-        if (requireAdmin && userData.role !== "admin") {
-          setIsLoading(false);
-          navigate("/", { replace: true });
-          return;
-        }
-
-        // Authentication successful
-        setUser(userData);
-        setIsAuthenticated(true);
-        onAuthenticated?.(userData);
-        setIsLoading(false);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        // Any error means not authenticated or session invalid
-        console.error("Auth verification failed:", error);
+      if (!meResponse.ok) {
         clearAuthData();
+        setIsAuthenticated(false);
+        setUser(null);
         setIsLoading(false);
         navigate("/", { replace: true });
+        return;
       }
+
+      const data = await meResponse.json();
+      const userData = data.user as Account;
+
+      if (requireAdmin && userData.role !== "admin") {
+        setIsAuthenticated(false);
+        setUser(null);
+        setIsLoading(false);
+        navigate("/", { replace: true });
+        return;
+      }
+
+      setUser(userData);
+      setIsAuthenticated(true);
+      onAuthenticated?.(userData);
+      setIsLoading(false);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      console.error("Auth verification failed:", error);
+      clearAuthData();
+      setIsAuthenticated(false);
+      setUser(null);
+      setIsLoading(false);
+      navigate("/", { replace: true });
+    }
+  }, [navigate, onAuthenticated, requireAdmin]);
+
+  useEffect(() => {
+    let verificationController = new AbortController();
+    const revalidate = () => {
+      verificationController.abort();
+      verificationController = new AbortController();
+      setIsLoading(true);
+      void verifyAuth(verificationController.signal);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "authToken") return;
+
+      if (event.newValue === null) {
+        verificationController.abort();
+        setIsAuthenticated(false);
+        setUser(null);
+        setIsLoading(false);
+        navigate("/", { replace: true });
+        return;
+      }
+
+      revalidate();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      revalidate();
     };
 
-    verifyAuth();
-    return () => controller.abort();
-  }, [navigate, onAuthenticated, requireAdmin]);
+    void verifyAuth(verificationController.signal);
+    window.addEventListener("storage", handleStorage);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      verificationController.abort();
+      window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [navigate, verifyAuth]);
 
   // Still loading - show loading screen
   if (isLoading) {
