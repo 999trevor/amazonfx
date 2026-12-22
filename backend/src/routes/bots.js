@@ -147,7 +147,7 @@ async function verifyPaystackPayment(payment) {
 router.get("/", requireUser, async (req, res, next) => {
   try {
     const [bots] = await pool.execute(
-      `SELECT b.slug, b.name, b.description, b.monthly_price, b.currency,
+      `SELECT b.id, b.slug, b.name, b.description, b.monthly_price, b.currency,
               b.platform_compatibility, b.setup_information, b.specifications,
               b.test_type, b.test_period, b.test_methodology, b.test_data_source,
               b.cost_assumptions, b.risk_disclosure, b.demo_video_url, b.performance_report_url,
@@ -182,9 +182,14 @@ router.get("/", requireUser, async (req, res, next) => {
     }
     res.json({
       paystack_configured: Boolean(config.paystackSecretKey),
-      bots: await Promise.all(bots.map(async ({ package_file_key: packageKey, demo_video_file_key: demoVideoKey, ...bot }) => ({
+      bots: await Promise.all(bots.map(async ({
+        id,
+        package_file_key: packageKey,
+        demo_video_file_key: demoVideoKey,
+        ...bot
+      }) => ({
         ...bot,
-        demo_videos: videosByBot.get(String(bot.id)) ?? [],
+        demo_videos: videosByBot.get(String(id)) ?? [],
         package_available: await packageFileExists(packageKey),
         purchase_available: Boolean(bot.purchase_available),
         is_subscribed: Boolean(bot.is_subscribed),

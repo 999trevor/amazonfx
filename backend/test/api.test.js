@@ -2086,6 +2086,84 @@ test("profile endpoints require authentication", async () => {
   assert.equal(updateResponse.status, 401);
 });
 
+test("member bot storefront loads published listings and their walkthrough videos", async () => {
+  const originalExecute = pool.execute;
+  const memberId = 56;
+  const token = createAccessToken({ id: memberId, token_version: 0 });
+  const botId = 713;
+  const walkthrough = {
+    id: 8,
+    bot_id: botId,
+    title: "Setup walkthrough",
+    description: "Installation steps.",
+    video_url: "https://youtu.be/dQw4w9WgXcQ",
+    position: 0,
+  };
+
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: memberId,
+        public_id: "FX-0123456789ABCDEF01234570",
+        name: "Private Member",
+        email: "private-member@example.com",
+        role: "member",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("FROM bot_products b")) {
+      assert.match(sql, /SELECT b\.id,/);
+      return [[{
+        id: botId,
+        slug: "ema-scalper",
+        name: "EMA Scalper",
+        description: "Trading bot listing.",
+        monthly_price: 0,
+        currency: "USD",
+        platform_compatibility: "MT5",
+        setup_information: "Setup details.",
+        specifications: "Specifications pending review.",
+        test_type: "not_provided",
+        test_period: "Not provided",
+        test_methodology: "",
+        test_data_source: "Not provided",
+        cost_assumptions: "Not provided",
+        risk_disclosure: "",
+        demo_video_url: null,
+        performance_report_url: null,
+        package_file_name: null,
+        package_file_key: null,
+        demo_video_file_key: null,
+        package_available: 0,
+        purchase_available: 0,
+        subscription_ends_at: null,
+        is_subscribed: 0,
+      }], []];
+    }
+    if (sql.includes("FROM bot_demo_videos")) {
+      assert.deepEqual(params, [botId]);
+      return [[walkthrough], []];
+    }
+    throw new Error(`Unexpected member bot storefront query: ${sql}`);
+  };
+
+  try {
+    const response = await fetch(`${baseUrl}/api/bots`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.bots.length, 1);
+    assert.equal(data.bots[0].slug, "ema-scalper");
+    assert.equal(data.bots[0].demo_videos[0].title, "Setup walkthrough");
+    assert.equal("id" in data.bots[0], false);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test("journal and administrator endpoints require authentication", async () => {
   const journalResponse = await fetch(`${baseUrl}/api/journal`);
   assert.equal(journalResponse.status, 401);
