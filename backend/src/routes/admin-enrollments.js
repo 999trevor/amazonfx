@@ -271,6 +271,35 @@ router.post("/:userId/course/:courseId/certificate", async (req, res, next) => {
   try {
     const userId = parseInt(req.params.userId);
     const courseId = parseInt(req.params.courseId);
+    if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(courseId) || courseId < 1) {
+      res.status(400).json({ error: "Valid user and course IDs are required." });
+      return;
+    }
+
+    const [[completion]] = await pool.execute(
+      `SELECT ce.completed_at, ce.enrollment_status, ce.payment_status,
+              COUNT(l.id) AS lesson_count,
+              COALESCE(SUM(CASE WHEN sp.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_lessons
+       FROM course_enrollments ce
+       JOIN courses c ON c.id = ce.course_id
+       LEFT JOIN lessons l ON l.course_id = c.id
+       LEFT JOIN student_progress sp
+         ON sp.user_id = ce.user_id AND sp.course_id = ce.course_id AND sp.lesson_id = l.id
+       WHERE ce.user_id = ? AND ce.course_id = ?
+       GROUP BY ce.user_id, ce.course_id, ce.completed_at, ce.enrollment_status, ce.payment_status`,
+      [userId, courseId],
+    );
+    if (
+      !completion ||
+      !completion.completed_at ||
+      !["active", "completed"].includes(completion.enrollment_status) ||
+      !["free", "completed"].includes(completion.payment_status) ||
+      Number(completion.lesson_count) === 0 ||
+      Number(completion.completed_lessons) < Number(completion.lesson_count)
+    ) {
+      res.status(409).json({ error: "The student must complete every lesson in an active, paid enrollment before a certificate can be issued." });
+      return;
+    }
 
     // Check if already has certificate
     const [[existing]] = await pool.execute(

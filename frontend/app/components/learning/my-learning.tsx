@@ -8,6 +8,8 @@ interface EnrolledCourse {
   description: string;
   level: string;
   estimated_minutes: number;
+  thumbnail_url: string | null;
+  category: string | null;
   price: number;
   is_free: boolean;
   enrolled_at: string;
@@ -31,6 +33,32 @@ interface QuizResult {
   completed_at: string;
 }
 
+interface SavedCourse {
+  id: number;
+  title: string;
+  level: string;
+  category: string | null;
+  thumbnail_url: string | null;
+}
+
+interface SavedLesson {
+  lesson_id: number;
+  lesson_title: string;
+  course_id: number;
+  course_title: string;
+  estimated_minutes: number;
+}
+
+interface Certificate {
+  id: number;
+  certificate_number: string;
+  issued_at: string;
+  course_id: number;
+  course_title: string;
+  level: string;
+  student_name: string;
+}
+
 function formatDate(value: string | null | undefined) {
   if (!value) return "";
   const date = new Date(value);
@@ -40,24 +68,52 @@ function formatDate(value: string | null | undefined) {
 export function MyLearning() {
   const [courses, setCourses] = useState<EnrolledCourse[]>([]);
   const [quizResults, setQuizResults] = useState<QuizResult[]>([]);
+  const [savedCourses, setSavedCourses] = useState<SavedCourse[]>([]);
+  const [savedLessons, setSavedLessons] = useState<SavedLesson[]>([]);
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [selectedCertificate, setSelectedCertificate] = useState<Certificate | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const loadCourses = useCallback(async () => {
     setError("");
     try {
-      const response = await fetch(`${API_URL}/api/courses/enrolled`, {
-        credentials: "include",
-        headers: getAuthHeaders(),
-      });
+      const [response, savedResponse, certificateResponse] = await Promise.all([
+        fetch(`${API_URL}/api/courses/enrolled`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        }),
+        fetch(`${API_URL}/api/courses/saved`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        }),
+        fetch(`${API_URL}/api/courses/certificates`, {
+          credentials: "include",
+          headers: getAuthHeaders(),
+        }),
+      ]);
       const result = await response.json() as {
         enrollments?: EnrolledCourse[];
         recent_quiz_results?: QuizResult[];
         error?: string;
       };
       if (!response.ok) throw new Error(result.error ?? "Could not load your enrolled courses.");
+      const saved = await savedResponse.json() as {
+        courses?: SavedCourse[];
+        lessons?: SavedLesson[];
+        error?: string;
+      };
+      if (!savedResponse.ok) throw new Error(saved.error ?? "Could not load your saved learning.");
+      const certificateData = await certificateResponse.json() as {
+        certificates?: Certificate[];
+        error?: string;
+      };
+      if (!certificateResponse.ok) throw new Error(certificateData.error ?? "Could not load your certificates.");
       setCourses(result.enrollments ?? []);
       setQuizResults(result.recent_quiz_results ?? []);
+      setSavedCourses(saved.courses ?? []);
+      setSavedLessons(saved.lessons ?? []);
+      setCertificates(certificateData.certificates ?? []);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load your enrolled courses.");
     } finally {
@@ -102,6 +158,7 @@ export function MyLearning() {
             <article><span>Completed</span><strong>{completed}</strong></article>
             <article><span>In progress</span><strong>{courses.length - completed}</strong></article>
             <article><span>Lessons completed</span><strong>{completedLessons} / {totalLessons}</strong></article>
+            <article><span>Certificates</span><strong>{certificates.length}</strong></article>
           </div>
 
           <section className="my-learning-quiz-panel" aria-labelledby="my-learning-quiz-title">
@@ -137,6 +194,66 @@ export function MyLearning() {
             )}
           </section>
 
+          <section className="academy-section saved-learning-section" aria-labelledby="saved-courses-title">
+            <div className="academy-section-heading">
+              <div><span className="academy-kicker">BOOKMARKED FOR LATER</span><h2 id="saved-courses-title">Saved courses</h2></div>
+              <a href="/dashboard?tab=Courses">Browse courses <span aria-hidden="true">→</span></a>
+            </div>
+            {savedCourses.length === 0 ? (
+              <p className="academy-empty">Save a course from the catalog to find it here.</p>
+            ) : (
+              <div className="academy-course-grid">
+                {savedCourses.map((course) => (
+                  <article className="academy-saved-course" key={course.id}>
+                    <div className="academy-card-image">
+                      {course.thumbnail_url
+                        ? <img src={course.thumbnail_url} alt="" />
+                        : <span aria-hidden="true">AFX</span>}
+                    </div>
+                    <div><span className="academy-course-category">{course.category || course.level}</span><h3>{course.title}</h3></div>
+                    <a className="academy-course-detail-link" href={`/courses/${course.id}`}>View course <span aria-hidden="true">→</span></a>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="academy-section" aria-labelledby="saved-lessons-title">
+            <div className="academy-section-heading">
+              <div><span className="academy-kicker">YOUR QUICK ACCESS</span><h2 id="saved-lessons-title">Saved lessons</h2></div>
+            </div>
+            {savedLessons.length === 0 ? (
+              <p className="academy-empty">Save lessons from the player for quick access later.</p>
+            ) : (
+              <div className="academy-saved-lessons">
+                {savedLessons.map((lesson) => (
+                  <a key={lesson.lesson_id} href={`/course/${lesson.course_id}?lesson=${lesson.lesson_id}`}>
+                    <span><strong>{lesson.lesson_title}</strong><small>{lesson.course_title}</small></span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="academy-section" aria-labelledby="certificates-title">
+            <div className="academy-section-heading">
+              <div><span className="academy-kicker">YOUR ACHIEVEMENTS</span><h2 id="certificates-title">Certificates</h2></div>
+            </div>
+            {certificates.length === 0 ? (
+              <p className="academy-empty">Certificates issued for completed courses will appear here.</p>
+            ) : (
+              <div className="academy-certificate-list">
+                {certificates.map((certificate) => (
+                  <article key={certificate.id}>
+                    <div><strong>{certificate.course_title}</strong><small>Issued {formatDate(certificate.issued_at)} · {certificate.certificate_number}</small></div>
+                    <button className="academy-button" type="button" onClick={() => setSelectedCertificate(certificate)}>View certificate</button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
           {courses.length === 0 ? (
             <div className="my-learning-empty">
               <h2>Your learning starts here</h2>
@@ -163,8 +280,13 @@ export function MyLearning() {
                 }`;
                 return (
                   <article className="my-learning-course" key={course.id}>
+                    <div className="my-learning-course-image">
+                      {course.thumbnail_url
+                        ? <img src={course.thumbnail_url} alt="" />
+                        : <span aria-hidden="true">AFX<br />ACADEMY</span>}
+                    </div>
                     <div className="my-learning-course-copy">
-                      <span className="my-learning-level">{course.level || "All levels"}</span>
+                      <span className="my-learning-level">{course.category || course.level || "Trading"}</span>
                       <h2>{course.title}</h2>
                       <p>{course.description || "No course description is available yet."}</p>
                       <div
@@ -205,6 +327,23 @@ export function MyLearning() {
             </div>
           )}
         </>
+      )}
+      {selectedCertificate && (
+        <div className="academy-certificate-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedCertificate(null);
+        }}>
+          <section className="academy-certificate-print" role="dialog" aria-modal="true" aria-labelledby="academy-certificate-title">
+            <button type="button" className="academy-certificate-close" onClick={() => setSelectedCertificate(null)}>Close</button>
+            <div className="academy-certificate-mark">AMAZONFX <span>ACADEMY</span></div>
+            <span className="academy-kicker">CERTIFICATE OF COMPLETION</span>
+            <h2 id="academy-certificate-title">{selectedCertificate.course_title}</h2>
+            <p>This certificate is presented to</p>
+            <strong className="academy-certificate-student">{selectedCertificate.student_name}</strong>
+            <p>for completing the course on {formatDate(selectedCertificate.issued_at)}.</p>
+            <small>Certificate reference: {selectedCertificate.certificate_number}</small>
+            <button className="academy-button academy-print-button" type="button" onClick={() => window.print()}>Print or save as PDF</button>
+          </section>
+        </div>
       )}
     </section>
   );

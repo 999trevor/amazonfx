@@ -19,6 +19,7 @@ const courseSchema = z.object({
   thumbnail_url: z.string().trim().url().optional().nullable().transform(v => v && v.trim() ? v : null),
   requirements: z.string().trim().max(5000).optional().nullable().transform(v => v || null),
   learning_outcomes: z.string().trim().max(5000).optional().nullable().transform(v => v || null),
+  is_featured: z.boolean().optional(),
   status: z.enum(["draft", "published", "archived"]).optional(),
 });
 
@@ -27,6 +28,13 @@ const lessonSchema = z.object({
   content: z.string().trim().min(10).max(50000),
   position: z.number().int().min(0).max(65535).optional().nullable(),
   estimated_minutes: z.number().int().min(0).max(65535).optional().default(0),
+  module_id: z.number().int().positive().optional().nullable(),
+});
+
+const moduleSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  description: z.string().trim().max(5000).optional().nullable().transform((value) => value || null),
+  position: z.number().int().min(0).max(65535).optional(),
 });
 
 const materialSchema = z.object({
@@ -45,6 +53,17 @@ const quizSchema = z.object({
   time_limit_minutes: z.number().int().min(0).optional(),
   lesson_id: z.number().int().optional(),
 });
+const quizUpdateSchema = quizSchema.partial();
+
+const quizQuestionSchema = z.object({
+  question_text: z.string().trim().min(3).max(5000),
+  question_type: z.enum(["multiple_choice", "true_false", "short_answer", "essay"]),
+  points: z.number().int().min(1).max(65535),
+  options: z.array(z.object({
+    text: z.string().trim().min(1).max(1000),
+    isCorrect: z.boolean(),
+  })).max(20).default([]),
+});
 
 const assignmentSchema = z.object({
   title: z.string().trim().min(3).max(255),
@@ -55,6 +74,28 @@ const assignmentSchema = z.object({
 });
 
 router.use(requireUser, requireAdmin);
+
+async function ensureCourseModule(courseId, requestedModuleId) {
+  if (requestedModuleId != null) {
+    const [[module]] = await pool.execute(
+      "SELECT id FROM course_modules WHERE id = ? AND course_id = ?",
+      [requestedModuleId, courseId],
+    );
+    return module ? Number(module.id) : null;
+  }
+
+  const [[existingModule]] = await pool.execute(
+    "SELECT id FROM course_modules WHERE course_id = ? ORDER BY position, id LIMIT 1",
+    [courseId],
+  );
+  if (existingModule) return Number(existingModule.id);
+
+  const [result] = await pool.execute(
+    "INSERT INTO course_modules (course_id, title, position) VALUES (?, 'Course content', 0)",
+    [courseId],
+  );
+  return Number(result.insertId);
+}
 
 // ==================== COURSES ====================
 
@@ -68,6 +109,7 @@ router.get("/", async (req, res, next) => {
       SELECT 
         c.id, c.title, c.description, c.level, c.estimated_minutes,
         c.status, c.price, c.currency, c.is_free, c.category, c.thumbnail_url,
+        c.requirements, c.learning_outcomes, c.is_featured,
         c.created_at, c.updated_at,
         COUNT(DISTINCT l.id) as lessons_count,
         COUNT(DISTINCT ce.user_id) as students_enrolled,
@@ -192,10 +234,16 @@ router.get("/:id", async (req, res, next) => {
        ORDER BY a.due_date ASC`,
       [courseId]
     );
+    const [modules] = await pool.execute(
+      `SELECT id, course_id, title, description, position, created_at, updated_at
+       FROM course_modules WHERE course_id = ? ORDER BY position, id`,
+      [courseId],
+    );
 
     res.json({
       course,
       lessons,
+      modules,
       materials,
       quizzes,
       assignments,
@@ -226,12 +274,13 @@ router.post("/", async (req, res, next) => {
       thumbnail_url,
       requirements,
       learning_outcomes,
+      is_featured,
     } = parsed.data;
 
     const [result] = await pool.execute(
-      `INSERT INTO courses (title, description, level, estimated_minutes, price, currency, is_free, 
-       category, thumbnail_url, requirements, learning_outcomes, instructor_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO courses (title, description, level, estimated_minutes, price, currency, is_free,
+       category, thumbnail_url, requirements, learning_outcomes, is_featured, instructor_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         title,
         description,
@@ -244,6 +293,7 @@ router.post("/", async (req, res, next) => {
         thumbnail_url || null,
         requirements || null,
         learning_outcomes || null,
+        is_featured ?? false,
         req.user.id,
         "draft",
       ]
@@ -257,6 +307,7 @@ router.post("/", async (req, res, next) => {
     res.status(201).json({
       id: result.insertId,
       ...parsed.data,
+      is_featured: is_featured ?? false,
       status: "draft",
       instructor_id: req.user.id,
     });
@@ -367,6 +418,129 @@ router.patch("/:id/archive", async (req, res, next) => {
   }
 });
 
+router.post("/:courseId/modules", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1) {
+    res.status(400).json({ error: "A valid course ID is required." });
+    return;
+  }
+  const parsed = moduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid course module data." });
+    return;
+  }
+
+  try {
+    const [[course]] = await pool.execute("SELECT id FROM courses WHERE id = ?", [courseId]);
+    if (!course) {
+      res.status(404).json({ error: "Course not found." });
+      return;
+    }
+
+    let position = parsed.data.position;
+    if (position === undefined) {
+      const [[row]] = await pool.execute(
+        "SELECT COALESCE(MAX(position) + 1, 0) AS next_position FROM course_modules WHERE course_id = ?",
+        [courseId],
+      );
+      position = Number(row.next_position);
+    }
+
+    const [result] = await pool.execute(
+      `INSERT INTO course_modules (course_id, title, description, position)
+       VALUES (?, ?, ?, ?)`,
+      [courseId, parsed.data.title, parsed.data.description ?? null, position],
+    );
+    await logAdminAction(req.user.id, "create_course_module", "course_module", result.insertId, {
+      course_id: courseId,
+      title: parsed.data.title,
+    });
+    res.status(201).json({
+      id: result.insertId,
+      course_id: courseId,
+      ...parsed.data,
+      position,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/:courseId/modules/:moduleId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const moduleId = Number(req.params.moduleId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(moduleId) || moduleId < 1) {
+    res.status(400).json({ error: "Valid course and module IDs are required." });
+    return;
+  }
+  const parsed = moduleSchema.partial().safeParse(req.body);
+  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
+    res.status(400).json({ error: "Provide valid course module fields to update." });
+    return;
+  }
+
+  try {
+    const fields = [];
+    const values = [];
+    for (const [key, value] of Object.entries(parsed.data)) {
+      fields.push(`${key} = ?`);
+      values.push(value);
+    }
+    values.push(moduleId, courseId);
+    const [result] = await pool.execute(
+      `UPDATE course_modules SET ${fields.join(", ")}
+       WHERE id = ? AND course_id = ?`,
+      values,
+    );
+    if (!result.affectedRows) {
+      res.status(404).json({ error: "Course module not found." });
+      return;
+    }
+    await logAdminAction(req.user.id, "update_course_module", "course_module", moduleId, parsed.data);
+    res.json({ success: true, id: moduleId, ...parsed.data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/:courseId/modules/:moduleId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const moduleId = Number(req.params.moduleId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(moduleId) || moduleId < 1) {
+    res.status(400).json({ error: "Valid course and module IDs are required." });
+    return;
+  }
+
+  try {
+    const [[module]] = await pool.execute(
+      "SELECT id FROM course_modules WHERE id = ? AND course_id = ?",
+      [moduleId, courseId],
+    );
+    if (!module) {
+      res.status(404).json({ error: "Course module not found." });
+      return;
+    }
+    const [[lessonCount]] = await pool.execute(
+      "SELECT COUNT(*) AS total FROM lessons WHERE module_id = ?",
+      [moduleId],
+    );
+    if (Number(lessonCount.total) > 0) {
+      res.status(409).json({ error: "Move or delete this module's lessons before deleting it." });
+      return;
+    }
+    await pool.execute(
+      "DELETE FROM course_modules WHERE id = ? AND course_id = ?",
+      [moduleId, courseId],
+    );
+    await logAdminAction(req.user.id, "delete_course_module", "course_module", moduleId, {
+      course_id: courseId,
+    });
+    res.json({ success: true, deleted: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Delete course
 router.delete("/:id", async (req, res, next) => {
   const courseId = parseInt(req.params.id);
@@ -413,6 +587,12 @@ router.post("/:courseId/lessons", async (req, res, next) => {
       return;
     }
 
+    const moduleId = await ensureCourseModule(courseId, parsed.data.module_id);
+    if (moduleId === null) {
+      res.status(400).json({ error: "Select a module belonging to this course." });
+      return;
+    }
+
     let { title, content, position, estimated_minutes } = parsed.data;
 
     // If position not provided, auto-calculate next position for this course
@@ -430,9 +610,9 @@ router.post("/:courseId/lessons", async (req, res, next) => {
     }
 
     const [result] = await pool.execute(
-      `INSERT INTO lessons (course_id, title, content, position, estimated_minutes)
-       VALUES (?, ?, ?, ?, ?)`,
-      [courseId, title, content, position, estimated_minutes]
+      `INSERT INTO lessons (course_id, module_id, title, content, position, estimated_minutes)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [courseId, moduleId, title, content, position, estimated_minutes]
     );
 
     await logAdminAction(req.user.id, "create_lesson", "lesson", result.insertId, {
@@ -443,6 +623,7 @@ router.post("/:courseId/lessons", async (req, res, next) => {
     res.status(201).json({
       id: result.insertId,
       course_id: courseId,
+      module_id: moduleId,
       title,
       content,
       position,
@@ -455,7 +636,12 @@ router.post("/:courseId/lessons", async (req, res, next) => {
 
 // Update lesson
 router.patch("/:courseId/lessons/:lessonId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
   const lessonId = parseInt(req.params.lessonId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(lessonId) || lessonId < 1) {
+    res.status(400).json({ error: "Valid course and lesson IDs are required." });
+    return;
+  }
   const parsed = lessonSchema.partial().safeParse(req.body);
 
   if (!parsed.success) {
@@ -465,6 +651,26 @@ router.patch("/:courseId/lessons/:lessonId", async (req, res, next) => {
 
   try {
     const data = parsed.data;
+    const [[lesson]] = await pool.execute(
+      "SELECT id FROM lessons WHERE id = ? AND course_id = ?",
+      [lessonId, courseId],
+    );
+    if (!lesson) {
+      res.status(404).json({ error: "Lesson not found in this course." });
+      return;
+    }
+    if (Object.hasOwn(data, "module_id")) {
+      const moduleId = await ensureCourseModule(courseId, data.module_id);
+      if (moduleId === null) {
+        res.status(400).json({ error: "Select a module belonging to this course." });
+        return;
+      }
+      data.module_id = moduleId;
+    }
+    if (Object.keys(data).length === 0) {
+      res.status(400).json({ error: "No lesson fields to update." });
+      return;
+    }
     const fields = [];
     const values = [];
 
@@ -476,8 +682,8 @@ router.patch("/:courseId/lessons/:lessonId", async (req, res, next) => {
     values.push(lessonId);
 
     const [result] = await pool.execute(
-      `UPDATE lessons SET ${fields.join(", ")} WHERE id = ?`,
-      values
+      `UPDATE lessons SET ${fields.join(", ")} WHERE id = ? AND course_id = ?`,
+      [...values, courseId]
     );
 
     if (!result.affectedRows) {
@@ -513,7 +719,12 @@ router.delete("/:courseId/lessons/:lessonId", async (req, res, next) => {
 
 // Add material to lesson
 router.post("/:courseId/lessons/:lessonId/materials", async (req, res, next) => {
-  const lessonId = parseInt(req.params.lessonId);
+  const courseId = Number(req.params.courseId);
+  const lessonId = Number(req.params.lessonId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(lessonId) || lessonId < 1) {
+    res.status(400).json({ error: "Valid course and lesson IDs are required." });
+    return;
+  }
   const parsed = materialSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -522,6 +733,15 @@ router.post("/:courseId/lessons/:lessonId/materials", async (req, res, next) => 
   }
 
   try {
+    const [[lesson]] = await pool.execute(
+      "SELECT id FROM lessons WHERE id = ? AND course_id = ?",
+      [lessonId, courseId],
+    );
+    if (!lesson) {
+      res.status(404).json({ error: "Lesson not found in this course." });
+      return;
+    }
+
     const { type, title, url, size_mb, position } = parsed.data;
 
     const [result] = await pool.execute(
@@ -542,12 +762,25 @@ router.post("/:courseId/lessons/:lessonId/materials", async (req, res, next) => 
 
 // Delete material
 router.delete("/:courseId/lessons/:lessonId/materials/:materialId", async (req, res, next) => {
-  const materialId = parseInt(req.params.materialId);
+  const courseId = Number(req.params.courseId);
+  const lessonId = Number(req.params.lessonId);
+  const materialId = Number(req.params.materialId);
+  if (
+    !Number.isSafeInteger(courseId) || courseId < 1 ||
+    !Number.isSafeInteger(lessonId) || lessonId < 1 ||
+    !Number.isSafeInteger(materialId) || materialId < 1
+  ) {
+    res.status(400).json({ error: "Valid course, lesson, and material IDs are required." });
+    return;
+  }
 
   try {
-    const [result] = await pool.execute(`DELETE FROM course_materials WHERE id = ?`, [
-      materialId,
-    ]);
+    const [result] = await pool.execute(
+      `DELETE m FROM course_materials m
+       JOIN lessons l ON l.id = m.lesson_id
+       WHERE m.id = ? AND l.id = ? AND l.course_id = ?`,
+      [materialId, lessonId, courseId],
+    );
 
     if (!result.affectedRows) {
       res.status(404).json({ error: "Material not found." });
@@ -564,7 +797,11 @@ router.delete("/:courseId/lessons/:lessonId/materials/:materialId", async (req, 
 
 // Create quiz
 router.post("/:courseId/quizzes", async (req, res, next) => {
-  const courseId = parseInt(req.params.courseId);
+  const courseId = Number(req.params.courseId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1) {
+    res.status(400).json({ error: "A valid course ID is required." });
+    return;
+  }
   const parsed = quizSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -589,6 +826,285 @@ router.post("/:courseId/quizzes", async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+});
+
+router.patch("/:courseId/quizzes/:quizId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const quizId = Number(req.params.quizId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(quizId) || quizId < 1) {
+    res.status(400).json({ error: "Valid course and quiz IDs are required." });
+    return;
+  }
+  const parsed = quizUpdateSchema.safeParse(req.body);
+  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
+    res.status(400).json({ error: "Provide valid quiz fields to update." });
+    return;
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[quiz]] = await connection.execute(
+      "SELECT id FROM quizzes WHERE id = ? AND course_id = ? FOR UPDATE",
+      [quizId, courseId],
+    );
+    if (!quiz) {
+      await connection.rollback();
+      res.status(404).json({ error: "Quiz not found in this course." });
+      return;
+    }
+    const [[attemptCount]] = await connection.execute(
+      "SELECT COUNT(*) AS total FROM quiz_attempts WHERE quiz_id = ?",
+      [quizId],
+    );
+    if (Number(attemptCount.total) > 0) {
+      await connection.rollback();
+      res.status(409).json({ error: "Quiz settings cannot be changed after students have started." });
+      return;
+    }
+    const entries = Object.entries(parsed.data);
+    await connection.execute(
+      `UPDATE quizzes SET ${entries.map(([key]) => `${key} = ?`).join(", ")} WHERE id = ? AND course_id = ?`,
+      [...entries.map(([, value]) => value), quizId, courseId],
+    );
+    await connection.commit();
+    await logAdminAction(req.user.id, "update_course_quiz", "quiz", quizId, { course_id: courseId });
+    res.json({ success: true, id: quizId, ...parsed.data });
+  } catch (error) {
+    await connection.rollback();
+    next(error);
+  } finally {
+    connection.release();
+  }
+});
+
+router.delete("/:courseId/quizzes/:quizId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const quizId = Number(req.params.quizId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(quizId) || quizId < 1) {
+    res.status(400).json({ error: "Valid course and quiz IDs are required." });
+    return;
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[quiz]] = await connection.execute(
+      "SELECT id FROM quizzes WHERE id = ? AND course_id = ? FOR UPDATE",
+      [quizId, courseId],
+    );
+    if (!quiz) {
+      await connection.rollback();
+      res.status(404).json({ error: "Quiz not found in this course." });
+      return;
+    }
+    const [[attemptCount]] = await connection.execute(
+      "SELECT COUNT(*) AS total FROM quiz_attempts WHERE quiz_id = ?",
+      [quizId],
+    );
+    if (Number(attemptCount.total) > 0) {
+      await connection.rollback();
+      res.status(409).json({ error: "Quizzes with student attempts cannot be deleted." });
+      return;
+    }
+    await connection.execute("DELETE FROM quizzes WHERE id = ? AND course_id = ?", [quizId, courseId]);
+    await connection.commit();
+    await logAdminAction(req.user.id, "delete_course_quiz", "quiz", quizId, { course_id: courseId });
+    res.json({ success: true, deleted: true });
+  } catch (error) {
+    await connection.rollback();
+    next(error);
+  } finally {
+    connection.release();
+  }
+});
+
+router.get("/:courseId/quizzes/:quizId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const quizId = Number(req.params.quizId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(quizId) || quizId < 1) {
+    res.status(400).json({ error: "Valid course and quiz IDs are required." });
+    return;
+  }
+
+  try {
+    const [[quiz]] = await pool.execute(
+      "SELECT * FROM quizzes WHERE id = ? AND course_id = ?",
+      [quizId, courseId],
+    );
+    if (!quiz) {
+      res.status(404).json({ error: "Quiz not found in this course." });
+      return;
+    }
+
+    const [questions] = await pool.execute(
+      `SELECT qq.id, qq.quiz_id, qq.question_text, qq.question_type, qq.position, qq.points,
+              qo.id AS option_id, qo.option_text, qo.is_correct, qo.position AS option_position
+       FROM quiz_questions qq
+       LEFT JOIN quiz_options qo ON qo.question_id = qq.id
+       WHERE qq.quiz_id = ?
+       ORDER BY qq.position, qq.id, qo.position, qo.id`,
+      [quizId],
+    );
+    const questionMap = new Map();
+    for (const row of questions) {
+      if (!questionMap.has(row.id)) {
+        questionMap.set(row.id, {
+          id: row.id,
+          quiz_id: row.quiz_id,
+          question_text: row.question_text,
+          question_type: row.question_type,
+          position: row.position,
+          points: row.points,
+          options: [],
+        });
+      }
+      if (row.option_id != null) {
+        questionMap.get(row.id).options.push({
+          id: row.option_id,
+          option_text: row.option_text,
+          is_correct: Boolean(row.is_correct),
+          position: row.option_position,
+        });
+      }
+    }
+    res.json({ quiz: { ...quiz, questions: [...questionMap.values()] } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:courseId/quizzes/:quizId/questions", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const quizId = Number(req.params.quizId);
+  if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(quizId) || quizId < 1) {
+    res.status(400).json({ error: "Valid course and quiz IDs are required." });
+    return;
+  }
+  const parsed = quizQuestionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid quiz question data." });
+    return;
+  }
+  const { question_text, question_type, points, options } = parsed.data;
+  const isObjective = question_type === "multiple_choice" || question_type === "true_false";
+  if (isObjective && (options.length < 2 || options.filter((option) => option.isCorrect).length !== 1)) {
+    res.status(400).json({ error: "Objective questions need at least two options and exactly one correct answer." });
+    return;
+  }
+  if (!isObjective && options.length > 0) {
+    res.status(400).json({ error: "Written questions cannot include answer options." });
+    return;
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[quiz]] = await connection.execute(
+      "SELECT id FROM quizzes WHERE id = ? AND course_id = ? FOR UPDATE",
+      [quizId, courseId],
+    );
+    if (!quiz) {
+      await connection.rollback();
+      res.status(404).json({ error: "Quiz not found in this course." });
+      return;
+    }
+    const [[attemptCount]] = await connection.execute(
+      "SELECT COUNT(*) AS total FROM quiz_attempts WHERE quiz_id = ?",
+      [quizId],
+    );
+    if (Number(attemptCount.total) > 0) {
+      await connection.rollback();
+      res.status(409).json({ error: "Questions cannot be changed after students have started this quiz." });
+      return;
+    }
+    const [[totals]] = await connection.execute(
+      "SELECT COUNT(*) AS question_count, COALESCE(SUM(points), 0) AS total_points FROM quiz_questions WHERE quiz_id = ?",
+      [quizId],
+    );
+    if (Number(totals.question_count) >= 100 || Number(totals.total_points) + points > 65535) {
+      await connection.rollback();
+      res.status(400).json({ error: "This quiz has reached its question or total-points limit." });
+      return;
+    }
+
+    const [questionResult] = await connection.execute(
+      `INSERT INTO quiz_questions (quiz_id, question_text, question_type, position, points)
+       VALUES (?, ?, ?, ?, ?)`,
+      [quizId, question_text, question_type, Number(totals.question_count), points],
+    );
+    for (const [position, option] of options.entries()) {
+      await connection.execute(
+        "INSERT INTO quiz_options (question_id, option_text, is_correct, position) VALUES (?, ?, ?, ?)",
+        [questionResult.insertId, option.text, option.isCorrect, position],
+      );
+    }
+    await connection.commit();
+    await logAdminAction(req.user.id, "create_quiz_question", "quiz_question", questionResult.insertId, {
+      course_id: courseId,
+      quiz_id: quizId,
+      question_type,
+    });
+    res.status(201).json({ id: questionResult.insertId, quiz_id: quizId, question_text, question_type, points });
+  } catch (error) {
+    await connection.rollback();
+    next(error);
+  } finally {
+    connection.release();
+  }
+});
+
+router.delete("/:courseId/quizzes/:quizId/questions/:questionId", async (req, res, next) => {
+  const courseId = Number(req.params.courseId);
+  const quizId = Number(req.params.quizId);
+  const questionId = Number(req.params.questionId);
+  if (![courseId, quizId, questionId].every((id) => Number.isSafeInteger(id) && id > 0)) {
+    res.status(400).json({ error: "Valid course, quiz, and question IDs are required." });
+    return;
+  }
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[quiz]] = await connection.execute(
+      "SELECT id FROM quizzes WHERE id = ? AND course_id = ? FOR UPDATE",
+      [quizId, courseId],
+    );
+    if (!quiz) {
+      await connection.rollback();
+      res.status(404).json({ error: "Quiz not found in this course." });
+      return;
+    }
+    const [[attemptCount]] = await connection.execute(
+      "SELECT COUNT(*) AS total FROM quiz_attempts WHERE quiz_id = ?",
+      [quizId],
+    );
+    if (Number(attemptCount.total) > 0) {
+      await connection.rollback();
+      res.status(409).json({ error: "Questions cannot be changed after students have started this quiz." });
+      return;
+    }
+    const [result] = await connection.execute(
+      "DELETE FROM quiz_questions WHERE id = ? AND quiz_id = ?",
+      [questionId, quizId],
+    );
+    if (!result.affectedRows) {
+      await connection.rollback();
+      res.status(404).json({ error: "Question not found in this quiz." });
+      return;
+    }
+    await connection.commit();
+    await logAdminAction(req.user.id, "delete_quiz_question", "quiz_question", questionId, {
+      course_id: courseId,
+      quiz_id: quizId,
+    });
+    res.json({ success: true, deleted: true });
+  } catch (error) {
+    await connection.rollback();
+    next(error);
+  } finally {
+    connection.release();
   }
 });
 

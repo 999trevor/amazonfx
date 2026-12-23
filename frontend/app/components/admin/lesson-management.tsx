@@ -5,6 +5,7 @@ import { authenticatedFetch as fetch } from "../../lib/auth-utils";
 interface Lesson {
   id: number;
   course_id: number;
+  module_id: number | null;
   title: string;
   content: string;
   position: number;
@@ -17,26 +18,36 @@ interface Material {
   id: number;
   lesson_id: number;
   title: string;
-  material_type: "video" | "pdf" | "document" | "link";
+  type: "video" | "pdf" | "image" | "document" | "link";
   url: string;
-  duration_minutes?: number;
-  created_at: string;
+  size_mb?: number | null;
+}
+
+interface CourseModule {
+  id: number;
+  course_id: number;
+  title: string;
+  description: string | null;
+  position: number;
 }
 
 interface LessonFormData {
   title: string;
   content: string;
   estimated_minutes: number;
+  module_id: number | null;
 }
 
 const INITIAL_FORM: LessonFormData = {
   title: "",
   content: "",
   estimated_minutes: 0,
+  module_id: null,
 };
 
 export function LessonManagement({ courseId }: { courseId?: number }) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [modules, setModules] = useState<CourseModule[]>([]);
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingLesson, setEditingLesson] = useState<Lesson | null>(null);
@@ -45,11 +56,12 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
   const [selectedLesson, setSelectedLesson] = useState<Lesson | null>(null);
   const [showMaterials, setShowMaterials] = useState(false);
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [materialFile, setMaterialFile] = useState<File | null>(null);
   const [materialTitle, setMaterialTitle] = useState("");
-  const [materialType, setMaterialType] = useState<"video" | "pdf" | "document" | "link">("pdf");
+  const [materialType, setMaterialType] = useState<"video" | "pdf" | "image" | "document" | "link">("pdf");
   const [materialUrl, setMaterialUrl] = useState("");
   const [showMaterialForm, setShowMaterialForm] = useState(false);
+  const [showModuleForm, setShowModuleForm] = useState(false);
+  const [moduleTitle, setModuleTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Load lessons on mount
@@ -60,6 +72,7 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
   const loadLessons = async () => {
     if (!courseId) {
       setLessons([]);
+      setModules([]);
       return;
     }
 
@@ -70,11 +83,13 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
       });
       const data = await response.json() as {
         lessons?: Lesson[];
+        modules?: CourseModule[];
         error?: string;
       };
 
       if (!response.ok) throw new Error(data.error ?? "Failed to load lessons.");
       setLessons(data.lessons ?? []);
+      setModules(data.modules ?? []);
     } catch (error) {
       console.error("Failed to load lessons:", error);
       showMessage(`❌ ${error instanceof Error ? error.message : "Failed to load lessons."}`);
@@ -90,7 +105,7 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
 
   const handleCreateNew = () => {
     setEditingLesson(null);
-    setFormData(INITIAL_FORM);
+    setFormData({ ...INITIAL_FORM, module_id: modules[0]?.id ?? null });
     setShowForm(true);
   };
 
@@ -100,6 +115,7 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
       title: lesson.title,
       content: lesson.content,
       estimated_minutes: lesson.estimated_minutes,
+      module_id: lesson.module_id,
     });
     setShowForm(true);
   };
@@ -187,15 +203,13 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
     setShowMaterials(true);
     // Load materials for this lesson
     try {
-      const response = await fetch(
-        `${API_URL}/api/admin-courses/${courseId}/lessons/${lesson.id}`,
-        {
-          credentials: "include",
-        }
-      );
+      const response = await fetch(`${API_URL}/api/admin-courses/${courseId}`, { credentials: "include" });
       if (response.ok) {
-        const data = await response.json();
-        setMaterials(data.lesson?.materials || []);
+        const data = await response.json() as { materials?: Material[] };
+        setMaterials((data.materials ?? []).filter((material) => material.lesson_id === lesson.id));
+      } else {
+        const result = await response.json() as { error?: string };
+        throw new Error(result.error ?? "Could not load learning resources.");
       }
     } catch (error) {
       console.error("Failed to load materials:", error);
@@ -210,8 +224,10 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
       return;
     }
 
-    if (materialType === "link" && !materialUrl.trim()) {
-      showMessage("❌ Please enter material URL");
+    try {
+      new URL(materialUrl);
+    } catch {
+      showMessage("❌ Enter a valid URL for this learning resource.");
       return;
     }
 
@@ -219,8 +235,9 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
     try {
       const materialData = {
         title: materialTitle,
-        material_type: materialType,
-        url: materialType === "link" ? materialUrl : "",
+        type: materialType,
+        url: materialUrl,
+        position: materials.length,
       };
 
       const response = await fetch(
@@ -282,6 +299,69 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
     }
   };
 
+  const handleCreateModule = async () => {
+    if (!courseId || moduleTitle.trim().length < 2) {
+      showMessage("❌ Enter a module title with at least two characters.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await fetch(`${API_URL}/api/admin-courses/${courseId}/modules`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: moduleTitle.trim() }),
+      });
+      const result = await response.json() as { id?: number; error?: string };
+      if (!response.ok || !result.id) throw new Error(result.error ?? "Could not create module.");
+      setModuleTitle("");
+      setShowModuleForm(false);
+      await loadLessons();
+      setFormData((current) => ({ ...current, module_id: result.id ?? null }));
+      showMessage("✅ Module created");
+    } catch (error) {
+      showMessage(`❌ ${error instanceof Error ? error.message : "Could not create module."}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRenameModule = async (module: CourseModule) => {
+    const title = window.prompt("Module title", module.title)?.trim();
+    if (!title || title === module.title) return;
+    try {
+      const response = await fetch(`${API_URL}/api/admin-courses/${courseId}/modules/${module.id}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not update module.");
+      await loadLessons();
+      showMessage("✅ Module updated");
+    } catch (error) {
+      showMessage(`❌ ${error instanceof Error ? error.message : "Could not update module."}`);
+    }
+  };
+
+  const handleDeleteModule = async (module: CourseModule) => {
+    if (!window.confirm(`Delete the empty module "${module.title}"?`)) return;
+    try {
+      const response = await fetch(`${API_URL}/api/admin-courses/${courseId}/modules/${module.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not delete module.");
+      await loadLessons();
+      showMessage("✅ Module deleted");
+    } catch (error) {
+      showMessage(`❌ ${error instanceof Error ? error.message : "Could not delete module."}`);
+    }
+  };
+
   const getMaterialIcon = (type: string) => {
     const icons: Record<string, string> = {
       video: "🎥",
@@ -309,26 +389,43 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
             Course ID: {courseId}
           </p>
         </div>
-        <button
-          onClick={handleCreateNew}
-          disabled={submitting}
-          style={{
-            padding: "12px 24px",
-            background: "#6bb998",
-            color: "white",
-            border: "none",
-            borderRadius: "8px",
-            fontSize: "15px",
-            fontWeight: "600",
-            cursor: "pointer",
-            transition: "all 0.3s",
-            opacity: submitting ? 0.6 : 1,
-          }}
-          onMouseEnter={(e) => !submitting && (e.currentTarget.style.background = "#5a9980")}
-          onMouseLeave={(e) => (e.currentTarget.style.background = "#6bb998")}
-        >
-          + Add Lesson
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setShowModuleForm((visible) => !visible)}
+            disabled={submitting}
+            style={{
+              padding: "12px 18px",
+              background: "#fff",
+              color: "#315d40",
+              border: "1px solid #cbd9ce",
+              borderRadius: "8px",
+              fontSize: "14px",
+              fontWeight: "600",
+              cursor: "pointer",
+            }}
+          >
+            + Add Module
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateNew}
+            disabled={submitting || modules.length === 0}
+            style={{
+              padding: "12px 24px",
+              background: "#6bb998",
+              color: "white",
+              border: "none",
+              borderRadius: "8px",
+              fontSize: "15px",
+              fontWeight: "600",
+              cursor: "pointer",
+              opacity: submitting || modules.length === 0 ? 0.6 : 1,
+            }}
+          >
+            + Add Lesson
+          </button>
+        </div>
       </div>
 
       {/* Message */}
@@ -346,6 +443,79 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
         >
           {message}
         </div>
+      )}
+
+      {showModuleForm && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleCreateModule();
+          }}
+          style={{
+            display: "flex",
+            gap: "10px",
+            marginBottom: "16px",
+            padding: "14px",
+            background: "#fff",
+            border: "1px solid #e0e0e0",
+            borderRadius: "8px",
+          }}
+        >
+          <input
+            aria-label="New module title"
+            value={moduleTitle}
+            onChange={(event) => setModuleTitle(event.target.value)}
+            maxLength={160}
+            placeholder="Module title"
+            style={{ flex: 1, minWidth: 0, padding: "10px", border: "1px solid #ddd", borderRadius: "6px" }}
+          />
+          <button type="submit" disabled={submitting}>Create module</button>
+        </form>
+      )}
+
+      {!loading && (
+        <section aria-label="Course modules" style={{ marginBottom: "20px" }}>
+          {modules.map((module) => {
+            const moduleLessonCount = lessons.filter((lesson) => lesson.module_id === module.id).length;
+            return (
+              <article
+                key={module.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  padding: "12px 14px",
+                  marginBottom: "8px",
+                  background: "#f7f9f8",
+                  border: "1px solid #e0e0e0",
+                  borderRadius: "8px",
+                }}
+              >
+                <div>
+                  <strong>{module.position + 1}. {module.title}</strong>
+                  <span style={{ display: "block", fontSize: "12px", color: "#777" }}>
+                    {moduleLessonCount} lesson{moduleLessonCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <button type="button" onClick={() => void handleRenameModule(module)}>Rename</button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteModule(module)}
+                    disabled={moduleLessonCount > 0}
+                    title={moduleLessonCount > 0 ? "Move or delete its lessons first" : "Delete empty module"}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+          {modules.length === 0 && (
+            <p style={{ color: "#777" }}>Create a module before adding lessons.</p>
+          )}
+        </section>
       )}
 
       {/* Loading */}
@@ -395,6 +565,27 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
             <div style={{ fontSize: "12px", color: "#999", marginTop: "4px" }}>
               Min 3 characters
             </div>
+          </div>
+
+          {/* Lesson Content */}
+          <div style={{ marginBottom: "16px" }}>
+            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px", color: "#333" }}>
+              Course Module *
+            </label>
+            <select
+              value={formData.module_id ?? ""}
+              onChange={(event) => setFormData({
+                ...formData,
+                module_id: event.target.value ? Number(event.target.value) : null,
+              })}
+              required
+              style={{ width: "100%", padding: "10px 12px", border: "1px solid #ddd", borderRadius: "6px" }}
+            >
+              <option value="" disabled>Select a module</option>
+              {modules.map((module) => (
+                <option key={module.id} value={module.id}>{module.title}</option>
+              ))}
+            </select>
           </div>
 
           {/* Lesson Content */}
@@ -556,6 +747,9 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
                       <div>
                         <div style={{ fontWeight: "600", fontSize: "14px", color: "#333" }}>
                           {lesson.title}
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#54705d", marginTop: "2px" }}>
+                          {modules.find((module) => module.id === lesson.module_id)?.title ?? "No module"}
                         </div>
                         <div style={{ fontSize: "12px", color: "#999", marginTop: "2px" }}>
                           {lesson.estimated_minutes} min
@@ -727,7 +921,7 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
                   <select
                     value={materialType}
                     onChange={(e) =>
-                      setMaterialType(e.target.value as "video" | "pdf" | "document" | "link")
+                      setMaterialType(e.target.value as "video" | "pdf" | "image" | "document" | "link")
                     }
                     style={{
                       width: "100%",
@@ -740,33 +934,36 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
                   >
                     <option value="pdf">📄 PDF</option>
                     <option value="video">🎥 Video</option>
+                    <option value="image">🖼️ Image</option>
                     <option value="document">📝 Document</option>
                     <option value="link">🔗 External Link</option>
                   </select>
                 </div>
 
                 {/* Material URL/Link */}
-                {materialType === "link" && (
-                  <div style={{ marginBottom: "12px" }}>
-                    <label style={{ display: "block", marginBottom: "4px", fontWeight: "600", fontSize: "12px" }}>
-                      URL *
-                    </label>
-                    <input
-                      type="url"
-                      value={materialUrl}
-                      onChange={(e) => setMaterialUrl(e.target.value)}
-                      style={{
-                        width: "100%",
-                        padding: "8px",
-                        border: "1px solid #ddd",
-                        borderRadius: "4px",
-                        fontSize: "12px",
-                        boxSizing: "border-box",
-                      }}
-                      placeholder="https://..."
-                    />
-                  </div>
-                )}
+                <div style={{ marginBottom: "12px" }}>
+                  <label style={{ display: "block", marginBottom: "4px", fontWeight: "600", fontSize: "12px" }}>
+                    Resource URL *
+                  </label>
+                  <input
+                    type="url"
+                    value={materialUrl}
+                    onChange={(e) => setMaterialUrl(e.target.value)}
+                    required
+                    style={{
+                      width: "100%",
+                      padding: "8px",
+                      border: "1px solid #ddd",
+                      borderRadius: "4px",
+                      fontSize: "12px",
+                      boxSizing: "border-box",
+                    }}
+                    placeholder="https://..."
+                  />
+                  <small style={{ display: "block", marginTop: "5px", color: "#777" }}>
+                    Add a trusted hosted resource URL. Files are not uploaded to the server by this form.
+                  </small>
+                </div>
 
                 {/* Form Buttons */}
                 <div style={{ display: "flex", gap: "8px" }}>
@@ -837,11 +1034,11 @@ export function LessonManagement({ courseId }: { courseId?: number }) {
                   >
                     <div>
                       <div style={{ fontWeight: "600", fontSize: "13px" }}>
-                        {getMaterialIcon(material.material_type)} {material.title}
+                        {getMaterialIcon(material.type)} {material.title}
                       </div>
                       <div style={{ fontSize: "12px", color: "#999", marginTop: "4px" }}>
-                        {material.material_type}
-                        {material.duration_minutes && ` • ${material.duration_minutes} min`}
+                        {material.type}
+                        {material.size_mb ? ` • ${material.size_mb} MB` : ""}
                       </div>
                     </div>
                     <button

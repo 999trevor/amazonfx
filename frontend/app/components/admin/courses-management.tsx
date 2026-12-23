@@ -13,6 +13,10 @@ interface Course {
   currency: "KES" | "USD";
   is_free: boolean;
   category?: string;
+  thumbnail_url?: string | null;
+  requirements?: string | null;
+  learning_outcomes?: string | null;
+  is_featured: boolean;
   lessons_count: number;
   students_enrolled: number;
   avg_progress?: number;
@@ -31,6 +35,7 @@ interface CourseFormData {
   thumbnail_url: string;
   requirements: string;
   learning_outcomes: string;
+  is_featured: boolean;
 }
 
 const INITIAL_FORM: CourseFormData = {
@@ -45,6 +50,7 @@ const INITIAL_FORM: CourseFormData = {
   thumbnail_url: "",
   requirements: "",
   learning_outcomes: "",
+  is_featured: false,
 };
 
 interface CoursesManagementProps {
@@ -116,9 +122,10 @@ export function CoursesManagement({ onSelectCourse, onCoursesChanged, onManageLe
       currency: course.currency ?? "USD",
       is_free: course.is_free,
       category: course.category || "",
-      thumbnail_url: "",
-      requirements: "",
-      learning_outcomes: "",
+      thumbnail_url: course.thumbnail_url || "",
+      requirements: course.requirements || "",
+      learning_outcomes: course.learning_outcomes || "",
+      is_featured: course.is_featured ?? false,
     });
     setShowForm(true);
   };
@@ -564,6 +571,15 @@ export function CoursesManagement({ onSelectCourse, onCoursesChanged, onManageLe
               placeholder="What will students be able to do after this course?"
             />
           </div>
+
+          <label style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "16px", fontWeight: "600" }}>
+            <input
+              type="checkbox"
+              checked={formData.is_featured}
+              onChange={(event) => setFormData({ ...formData, is_featured: event.target.checked })}
+            />
+            Feature this course in Academy
+          </label>
 
           <div style={{ marginTop: "20px", display: "flex", gap: "10px" }}>
             <button

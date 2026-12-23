@@ -9,7 +9,7 @@ interface Quiz {
   description: string;
   passing_score: number;
   time_limit_minutes?: number;
-  max_attempts: number;
+  attempts_allowed: number;
   questions_count?: number;
   created_at: string;
 }
@@ -69,7 +69,7 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
     description: "",
     passing_score: 70,
     time_limit_minutes: 0,
-    max_attempts: 1,
+    attempts_allowed: 1,
   });
 
   // Question form state
@@ -158,7 +158,7 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
       description: "",
       passing_score: 70,
       time_limit_minutes: 0,
-      max_attempts: 1,
+      attempts_allowed: 1,
     });
     setShowQuizForm(true);
   };
@@ -170,7 +170,7 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
       description: quiz.description,
       passing_score: quiz.passing_score,
       time_limit_minutes: quiz.time_limit_minutes || 0,
-      max_attempts: quiz.max_attempts,
+      attempts_allowed: quiz.attempts_allowed,
     });
     setShowQuizForm(true);
   };
@@ -275,10 +275,11 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
     }
 
     if (
-      questionFormData.question_type === "multiple_choice" &&
-      !options.some((o) => o.isCorrect)
+      (questionFormData.question_type === "multiple_choice" ||
+        questionFormData.question_type === "true_false") &&
+      options.filter((o) => o.text.trim()).filter((o) => o.isCorrect).length !== 1
     ) {
-      showMessage("❌ Please mark at least one correct answer");
+      showMessage("❌ Please mark exactly one correct answer");
       return;
     }
 
@@ -288,7 +289,8 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
         question_text: questionFormData.question_text,
         question_type: questionFormData.question_type,
         points: questionFormData.points,
-        options: questionFormData.question_type === "multiple_choice" 
+        options: questionFormData.question_type === "multiple_choice" ||
+          questionFormData.question_type === "true_false"
           ? options.filter((o) => o.text.trim())
           : [],
       };
@@ -633,12 +635,12 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    value={quizFormData.max_attempts}
+                    min="-1"
+                    value={quizFormData.attempts_allowed}
                     onChange={(e) =>
                       setQuizFormData({
                         ...quizFormData,
-                        max_attempts: parseInt(e.target.value) || 1,
+                        attempts_allowed: parseInt(e.target.value) || 1,
                       })
                     }
                     style={{
@@ -773,7 +775,9 @@ export function QuizAssignmentManagement({ courseId }: { courseId: number }) {
                             {quiz.passing_score}%
                           </span>
                         </td>
-                        <td style={{ padding: "12px 16px" }}>{quiz.max_attempts}</td>
+                        <td style={{ padding: "12px 16px" }}>
+                          {quiz.attempts_allowed < 0 ? "Unlimited" : quiz.attempts_allowed}
+                        </td>
                         <td style={{ padding: "12px 16px" }}>
                           <span style={{ background: "#f0f4c3", color: "#827717", padding: "4px 8px", borderRadius: "4px", fontSize: "12px", fontWeight: "600" }}>
                             {quiz.questions_count || 0}
