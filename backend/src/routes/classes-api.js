@@ -11,7 +11,7 @@ const parseClassId = (value) => /^\d+$/.test(value) && isPositiveInteger(Number(
 // PUBLIC ENDPOINTS - CLASS LISTING
 // ============================================
 
-// GET /api/classes - Get upcoming and completed classes
+// GET /api/classes - Get upcoming, live, and completed classes
 router.get("/", async (_req, res, next) => {
   try {
     const [classes] = await pool.execute(
@@ -26,14 +26,22 @@ router.get("/", async (_req, res, next) => {
         c.difficulty_level,
         u.name as instructor_name,
         u.id as instructor_id,
-        COALESCE(COUNT(DISTINCT ce.user_id), 0) as enrolled_count
+        COALESCE(COUNT(DISTINCT ce.user_id), 0) as enrolled_count,
+        (SELECT COUNT(*) FROM class_resources cr
+         WHERE cr.class_id = c.id AND cr.is_public = TRUE) as resource_count,
+        (SELECT COUNT(*) FROM class_livestreams cl
+         WHERE cl.class_id = c.id AND cl.is_public = TRUE
+           AND cl.stream_status <> 'cancelled') as livestream_count
        FROM classes c
        LEFT JOIN users u ON c.instructor_id = u.id
        LEFT JOIN class_enrollments ce ON c.id = ce.class_id
        WHERE (c.status = 'scheduled' AND c.starts_at >= UTC_TIMESTAMP())
+          OR c.status = 'in_progress'
           OR c.status = 'completed'
        GROUP BY c.id, u.id, u.name
-       ORDER BY CASE WHEN c.status = 'scheduled' THEN 0 ELSE 1 END, c.starts_at ASC
+       ORDER BY CASE WHEN c.status = 'in_progress' THEN 0
+                     WHEN c.status = 'scheduled' THEN 1
+                     ELSE 2 END, c.starts_at ASC
        LIMIT 50`,
     );
     res.json({ classes });
@@ -299,13 +307,17 @@ router.get("/user/enrolled", requireUser, async (req, res, next) => {
         ce.attendance_status,
         ce.enrolled_at,
         COALESCE(COUNT(DISTINCT ce2.user_id), 0) as enrolled_count,
-        c.max_capacity
+        c.max_capacity,
+        (SELECT COUNT(*) FROM class_resources cr
+         WHERE cr.class_id = c.id) as resource_count,
+        (SELECT COUNT(*) FROM class_livestreams cl
+         WHERE cl.class_id = c.id AND cl.stream_status <> 'cancelled') as livestream_count
        FROM class_enrollments ce
        JOIN classes c ON ce.class_id = c.id
        LEFT JOIN users u ON c.instructor_id = u.id
        LEFT JOIN class_enrollments ce2 ON c.id = ce2.class_id
        WHERE ce.user_id = ?
-       GROUP BY c.id, ce.id
+       GROUP BY c.id, ce.id, u.id, u.name
        ORDER BY c.starts_at DESC`,
       [userId]
     );

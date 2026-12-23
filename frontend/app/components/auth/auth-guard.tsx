@@ -29,8 +29,9 @@ export function AuthGuard({
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState<Account | null>(null);
+  const [verificationError, setVerificationError] = useState("");
 
-  const verifyAuth = useCallback(async (signal?: AbortSignal) => {
+  const verifyAuth = useCallback(async (signal?: AbortSignal, preserveCurrentView = false) => {
     try {
       const meResponse = await fetch(`${API_URL}/api/auth/me`, {
         credentials: "include",
@@ -38,13 +39,20 @@ export function AuthGuard({
         signal,
       });
 
-      if (!meResponse.ok) {
+      if (signal?.aborted) return;
+
+      if (meResponse.status === 401) {
         clearAuthData();
         setIsAuthenticated(false);
         setUser(null);
+        setVerificationError("");
         setIsLoading(false);
         navigate("/", { replace: true });
         return;
+      }
+
+      if (!meResponse.ok) {
+        throw new Error(`Session verification returned HTTP ${meResponse.status}.`);
       }
 
       const data = await meResponse.json();
@@ -60,26 +68,29 @@ export function AuthGuard({
 
       setUser(userData);
       setIsAuthenticated(true);
+      setVerificationError("");
       onAuthenticated?.(userData);
       setIsLoading(false);
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (signal?.aborted) return;
       console.error("Auth verification failed:", error);
-      clearAuthData();
-      setIsAuthenticated(false);
-      setUser(null);
+      const message = "We couldn’t verify your session right now. Check your connection and try again.";
+      setVerificationError(message);
+      if (!preserveCurrentView) {
+        setIsAuthenticated(false);
+        setUser(null);
+      }
       setIsLoading(false);
-      navigate("/", { replace: true });
     }
   }, [navigate, onAuthenticated, requireAdmin]);
 
   useEffect(() => {
     let verificationController = new AbortController();
-    const revalidate = () => {
+    const revalidate = (preserveCurrentView = false) => {
       verificationController.abort();
       verificationController = new AbortController();
-      setIsLoading(true);
-      void verifyAuth(verificationController.signal);
+      if (!preserveCurrentView) setIsLoading(true);
+      void verifyAuth(verificationController.signal, preserveCurrentView);
     };
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== null && event.key !== "authToken") return;
@@ -97,7 +108,7 @@ export function AuthGuard({
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState !== "visible") return;
-      revalidate();
+      revalidate(true);
     };
 
     void verifyAuth(verificationController.signal);
@@ -118,11 +129,49 @@ export function AuthGuard({
 
   // Not authenticated - show fallback or nothing
   if (!isAuthenticated) {
-    return <>{fallback}</>;
+    if (!verificationError) return <>{fallback}</>;
+    return (
+      <div style={{ alignItems: "center", background: "#15151c", color: "#f4f2fa", display: "flex", justifyContent: "center", minHeight: "100vh", padding: 24 }}>
+        <div style={{ maxWidth: 420, textAlign: "center" }}>
+          <h1 style={{ fontSize: 20, margin: "0 0 10px" }}>Session check unavailable</h1>
+          <p style={{ color: "#aaa7b7", fontSize: 14, lineHeight: 1.6 }}>{verificationError} Your session has not been cleared.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setVerificationError("");
+              setIsLoading(true);
+              void verifyAuth();
+            }}
+            style={{ background: "#8b5cf6", border: 0, borderRadius: 8, color: "#fff", cursor: "pointer", font: "inherit", fontWeight: 700, minHeight: 42, padding: "0 18px" }}
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
   }
 
   // Authenticated - render children with user context available
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      {verificationError && (
+        <div
+          role="status"
+          style={{ alignItems: "center", background: "#292337", border: "1px solid rgba(184, 155, 255, .35)", borderRadius: 9, bottom: 16, boxShadow: "0 8px 26px rgba(0, 0, 0, .28)", color: "#eee9fb", display: "flex", flexWrap: "wrap", fontSize: 12, gap: 12, justifyContent: "space-between", left: "50%", maxWidth: "calc(100vw - 32px)", padding: "11px 14px", position: "fixed", transform: "translateX(-50%)", width: 520, zIndex: 1500 }}
+        >
+          <span>{verificationError} You can continue working.</span>
+          <button
+            type="button"
+            onClick={() => void verifyAuth(undefined, true)}
+            style={{ background: "transparent", border: "1px solid rgba(184, 155, 255, .45)", borderRadius: 6, color: "#d5c6ff", cursor: "pointer", font: "inherit", fontWeight: 700, minHeight: 30, padding: "0 10px" }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 
 /**

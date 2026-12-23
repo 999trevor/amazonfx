@@ -88,6 +88,82 @@ test("resource listings only include private resources for enrolled users and ad
   }
 });
 
+test("livestream listings expose private sessions only to enrolled users and admins", async () => {
+  const originalExecute = pool.execute;
+  const streams = [
+    { id: 1, title: "Public stream", is_public: 1 },
+    { id: 2, title: "Enrolled stream", is_public: 0 },
+  ];
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[users[Number(params[0])]], []];
+    }
+    if (sql.includes("FROM class_livestreams") && sql.includes("ORDER BY scheduled_start_at ASC")) {
+      if (sql.includes("class_enrollments.user_id = ?")) {
+        assert.deepEqual(params, [7, 43]);
+        return [streams, []];
+      }
+      assert.match(sql, /AND is_public = TRUE/);
+      assert.deepEqual(params, [7]);
+      return [[streams[0]], []];
+    }
+    throw new Error(`Unexpected livestream listing query: ${sql}`);
+  };
+
+  try {
+    const publicResponse = await fetch(`${baseUrl}/api/classes/7/livestreams`);
+    assert.equal(publicResponse.status, 200);
+    assert.deepEqual((await publicResponse.json()).livestreams.map((stream) => stream.id), [1]);
+
+    const enrolledResponse = await fetch(`${baseUrl}/api/classes/7/livestreams`, { headers: authHeaders(43) });
+    assert.equal(enrolledResponse.status, 200);
+    assert.deepEqual((await enrolledResponse.json()).livestreams.map((stream) => stream.id), [1, 2]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test("private livestream joins require enrollment and the matching class", async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[users[Number(params[0])]], []];
+    }
+    if (sql.includes("SELECT cl.id FROM class_livestreams cl")) {
+      assert.match(sql, /cl\.class_id = \?/);
+      assert.match(sql, /class_enrollments\.user_id = \?/);
+      return [params[2] === 43 && params[1] === 7 ? [{ id: 2 }] : [], []];
+    }
+    if (sql.includes("FROM livestream_viewers")) return [[], []];
+    if (sql.includes("INSERT INTO livestream_viewers")) return [{ insertId: 99 }, []];
+    throw new Error(`Unexpected livestream join query: ${sql}`);
+  };
+
+  try {
+    const enrolledResponse = await fetch(`${baseUrl}/api/classes/7/livestreams/2/join`, {
+      method: "POST",
+      headers: authHeaders(43),
+    });
+    assert.equal(enrolledResponse.status, 201);
+
+    const otherClassResponse = await fetch(`${baseUrl}/api/classes/8/livestreams/2/join`, {
+      method: "POST",
+      headers: authHeaders(43),
+    });
+    assert.equal(otherClassResponse.status, 404);
+
+    const otherStudentResponse = await fetch(`${baseUrl}/api/classes/7/livestreams/2/join`, {
+      method: "POST",
+      headers: authHeaders(44),
+    });
+    assert.equal(otherStudentResponse.status, 404);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test("managed resource uploads validate admins, file contents, and enrollment-based downloads", async () => {
   const originalExecute = pool.execute;
   let resource = null;

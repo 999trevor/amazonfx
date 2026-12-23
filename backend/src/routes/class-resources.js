@@ -36,7 +36,7 @@ function isHttpUrl(value) {
   }
 }
 
-async function canAccessPrivateResources(classId, user) {
+async function canAccessPrivateClassContent(classId, user) {
   if (!user) return false;
   if (user.role === "admin") return true;
   const [[enrollment]] = await pool.execute(
@@ -456,7 +456,7 @@ router.post("/:classId/resources/:resourceId/download", optionalUser, async (req
       return;
     }
 
-    if (!resource.is_public && !(await canAccessPrivateResources(classId, req.user))) {
+    if (!resource.is_public && !(await canAccessPrivateClassContent(classId, req.user))) {
       res.status(403).json({ error: "You must be enrolled in this class to access this resource." });
       return;
     }
@@ -517,21 +517,39 @@ router.post("/:classId/resources/:resourceId/download", optionalUser, async (req
 
 // ==================== LIVE STREAMS ====================
 
-// Get all livestreams for a class
-router.get("/:classId/livestreams", async (req, res, next) => {
+// Public livestreams are visible to everyone; private streams require enrollment or admin access.
+router.get("/:classId/livestreams", optionalUser, async (req, res, next) => {
   try {
-    const classId = parseInt(req.params.classId);
+    const classId = parseId(req.params.classId);
+    if (!classId) {
+      res.status(400).json({ error: "A valid class ID is required." });
+      return;
+    }
 
-    const [livestreams] = await pool.execute(
-      `SELECT 
+    let query = `SELECT
         id, title, description, scheduled_start_at, scheduled_end_at,
         stream_url, stream_provider, stream_status, viewer_count,
         recording_available, recording_url, is_public, allow_comments,
         allow_q_and_a, created_at
        FROM class_livestreams
-       WHERE class_id = ? AND is_public = TRUE
-       ORDER BY scheduled_start_at DESC`,
-      [classId]
+       WHERE class_id = ? AND stream_status <> 'cancelled'`;
+    const values = [classId];
+    if (req.user?.role !== "admin") {
+      if (req.user) {
+        query += ` AND (is_public = TRUE OR EXISTS (
+          SELECT 1 FROM class_enrollments
+          WHERE class_enrollments.class_id = class_livestreams.class_id
+            AND class_enrollments.user_id = ?
+        ))`;
+        values.push(req.user.id);
+      } else {
+        query += " AND is_public = TRUE";
+      }
+    }
+    query += " ORDER BY scheduled_start_at ASC";
+    const [livestreams] = await pool.execute(
+      query,
+      values,
     );
 
     res.json({ livestreams });
@@ -778,7 +796,32 @@ router.get("/:classId/livestreams/:livestreamId/stats", async (req, res, next) =
 // Join livestream (track viewer)
 router.post("/:classId/livestreams/:livestreamId/join", requireUser, async (req, res, next) => {
   try {
-    const livestreamId = parseInt(req.params.livestreamId);
+    const classId = parseId(req.params.classId);
+    const livestreamId = parseId(req.params.livestreamId);
+    if (!classId || !livestreamId) {
+      res.status(400).json({ error: "Valid class and livestream IDs are required." });
+      return;
+    }
+
+    let accessQuery = `SELECT cl.id FROM class_livestreams cl
+       WHERE cl.id = ? AND cl.class_id = ? AND cl.stream_status <> 'cancelled'`;
+    const accessValues = [livestreamId, classId];
+    if (req.user.role !== "admin") {
+      accessQuery = `SELECT cl.id FROM class_livestreams cl
+       WHERE cl.id = ? AND cl.class_id = ? AND cl.stream_status <> 'cancelled' AND (
+         cl.is_public = TRUE OR EXISTS (
+           SELECT 1 FROM class_enrollments
+           WHERE class_enrollments.class_id = cl.class_id
+             AND class_enrollments.user_id = ?
+         )
+       )`;
+      accessValues.push(req.user.id);
+    }
+    const [[livestream]] = await pool.execute(accessQuery, accessValues);
+    if (!livestream) {
+      res.status(404).json({ error: "Livestream not found or unavailable." });
+      return;
+    }
 
     // Check if already viewing
     const [[existing]] = await pool.execute(

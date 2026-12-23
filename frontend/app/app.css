@@ -13454,6 +13454,23 @@ table thead {
   flex: 0 0 auto;
 }
 
+.academy-class-availability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.academy-class-availability span {
+  background: rgba(139, 92, 246, .1);
+  border: 1px solid rgba(139, 92, 246, .22);
+  border-radius: 20px;
+  color: #c9b8ff;
+  font-size: 9px;
+  font-weight: 650;
+  padding: 5px 9px;
+}
+
 .academy-class-card-actions {
   display: flex;
   gap: 8px;

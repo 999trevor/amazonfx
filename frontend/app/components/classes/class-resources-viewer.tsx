@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { API_URL } from "../../lib/api";
 import { getAuthHeaders } from "../../lib/auth-utils";
 
@@ -43,15 +43,11 @@ export function ClassResourcesViewer({ classId, className }: Props) {
   const [loading, setLoading] = useState(true);
   const [selectedLivestream, setSelectedLivestream] = useState<Livestream | null>(null);
   const [resourceError, setResourceError] = useState("");
+  const [livestreamError, setLivestreamError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [downloadingResourceId, setDownloadingResourceId] = useState<number | null>(null);
 
-  useEffect(() => {
-    loadResources();
-    loadLivestreams();
-  }, [classId]);
-
-  const loadResources = async () => {
+  const loadResources = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/resources`, {
         credentials: "include",
@@ -68,23 +64,40 @@ export function ClassResourcesViewer({ classId, className }: Props) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [classId]);
 
-  const loadLivestreams = async () => {
+  const loadLivestreams = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams`, {
         credentials: "include",
         headers: getAuthHeaders(),
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        setLivestreams(data.livestreams || []);
-      }
+      const data = await response.json() as { livestreams?: Livestream[]; error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Could not load class livestreams.");
+      setLivestreams(data.livestreams ?? []);
+      setLivestreamError("");
     } catch (error) {
       console.error("Failed to load livestreams:", error);
+      setLivestreamError(error instanceof Error ? error.message : "Could not load class livestreams.");
     }
-  };
+  }, [classId]);
+
+  useEffect(() => {
+    const refresh = () => {
+      void loadResources();
+      void loadLivestreams();
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 30_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [loadResources, loadLivestreams]);
 
   const handleDownloadResource = async (resource: ClassResource) => {
     setDownloadingResourceId(resource.id);
@@ -127,6 +140,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
   };
 
   const handleJoinLivestream = async (livestreamId: number) => {
+    setLivestreamError("");
     try {
       const response = await fetch(`${API_URL}/api/classes/${classId}/livestreams/${livestreamId}/join`, {
         method: "POST",
@@ -134,11 +148,12 @@ export function ClassResourcesViewer({ classId, className }: Props) {
         headers: getAuthHeaders(),
       });
 
-      if (response.ok) {
-        setSelectedLivestream(livestreams.find((ls) => ls.id === livestreamId) || null);
-      }
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not join this livestream.");
+      setSelectedLivestream(livestreams.find((ls) => ls.id === livestreamId) || null);
     } catch (error) {
       console.error("Failed to join livestream:", error);
+      setLivestreamError(error instanceof Error ? error.message : "Could not join this livestream.");
     }
   };
 
@@ -656,6 +671,14 @@ export function ClassResourcesViewer({ classId, className }: Props) {
       {/* Livestreams Tab */}
       {tab === "livestreams" && (
         <div>
+          {livestreamError && (
+            <div role="alert" style={{ marginBottom: "16px", padding: "12px 16px", borderRadius: "8px", background: "#ffebee", color: "#b71c1c" }}>
+              {livestreamError}{" "}
+              <button type="button" onClick={() => void loadLivestreams()} style={{ marginLeft: "8px" }}>
+                Retry
+              </button>
+            </div>
+          )}
           {livestreams.length === 0 ? (
             <div
               style={{
@@ -678,8 +701,12 @@ export function ClassResourcesViewer({ classId, className }: Props) {
                 const startDate = new Date(stream.scheduled_start_at);
                 const endDate = new Date(stream.scheduled_end_at);
                 const now = new Date();
-                const isUpcoming = startDate > now;
-                const isLive = startDate <= now && endDate > now;
+                const isUpcoming = stream.stream_status === "scheduled" && startDate > now;
+                const isLive = stream.stream_status === "live"
+                  || (stream.stream_status === "scheduled" && startDate <= now && endDate > now);
+                const streamStatus = stream.stream_status === "ended" || stream.stream_status === "cancelled"
+                  ? stream.stream_status
+                  : isLive ? "live" : isUpcoming ? "scheduled" : "ended";
 
                 return (
                   <div
@@ -726,7 +753,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
                         )}
 
                         <div style={{ display: "flex", gap: "12px", marginLeft: "40px", flexWrap: "wrap" }}>
-                          {getStreamStatusBadge(isLive ? "live" : isUpcoming ? "scheduled" : "ended")}
+                          {getStreamStatusBadge(streamStatus)}
                           <span
                             style={{
                               display: "inline-block",
@@ -762,7 +789,10 @@ export function ClassResourcesViewer({ classId, className }: Props) {
                       <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                         {stream.stream_url ? (
                           <button
-                            onClick={() => handleJoinLivestream(stream.id)}
+                            onClick={() => {
+                              if (isLive) void handleJoinLivestream(stream.id);
+                              else setSelectedLivestream(stream);
+                            }}
                             style={{
                               padding: "12px 24px",
                               background: isLive
@@ -786,7 +816,7 @@ export function ClassResourcesViewer({ classId, className }: Props) {
                               e.currentTarget.style.transform = "scale(1)";
                             }}
                           >
-                            {isLive ? "🔴 Join Now" : isUpcoming ? "📅 Set Reminder" : "🔗 View"}
+                            {isLive ? "🔴 Join Now" : isUpcoming ? "View stream" : "View"}
                           </button>
                         ) : null}
 

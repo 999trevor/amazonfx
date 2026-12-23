@@ -556,6 +556,84 @@ test("public class resources use the migrated resource schema", async () => {
   assert.ok(Array.isArray((await response.json()).resources));
 });
 
+test("public class listing includes live classes and public content counts", async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async (query) => {
+    const sql = String(query);
+    assert.match(sql, /c\.status = 'in_progress'/);
+    assert.match(sql, /FROM class_resources cr/);
+    assert.match(sql, /FROM class_livestreams cl/);
+    return [[{
+      id: 8,
+      title: "Live market session",
+      description: "Live class description",
+      starts_at: "2026-11-09 12:00:00",
+      duration_minutes: 60,
+      status: "in_progress",
+      instructor_name: "Test instructor",
+      enrolled_count: 2,
+      resource_count: 1,
+      livestream_count: 1,
+    }], []];
+  };
+
+  try {
+    const response = await fetch(`${baseUrl}/api/classes`);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.classes[0].status, "in_progress");
+    assert.equal(data.classes[0].resource_count, 1);
+    assert.equal(data.classes[0].livestream_count, 1);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test("enrolled class listing groups instructor data for strict SQL modes", async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async (query, params = []) => {
+    const sql = String(query);
+    if (sql.includes("FROM users WHERE id = ? LIMIT 1")) {
+      return [[{
+        id: 42,
+        public_id: "FX-0123456789ABCDEF01234567",
+        name: "Test student",
+        email: "student@example.com",
+        role: "user",
+        status: "active",
+        token_version: 0,
+      }], []];
+    }
+    if (sql.includes("FROM class_enrollments ce")) {
+      assert.match(sql, /GROUP BY c\.id,\s*ce\.id,\s*u\.id,\s*u\.name/);
+      assert.match(sql, /FROM class_resources cr/);
+      assert.match(sql, /FROM class_livestreams cl/);
+      assert.deepEqual(params, [42]);
+      return [[{
+        id: 8,
+        title: "Enrolled class",
+        status: "scheduled",
+        resource_count: 2,
+        livestream_count: 1,
+      }], []];
+    }
+    throw new Error(`Unexpected enrolled class query: ${sql}`);
+  };
+
+  try {
+    const token = createAccessToken({ id: 42, token_version: 0 });
+    const response = await fetch(`${baseUrl}/api/classes/user/enrolled`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.classes[0].resource_count, 2);
+    assert.equal(data.classes[0].livestream_count, 1);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test("class meeting and recording links are limited to enrolled users", async () => {
   const originalExecute = pool.execute;
   let enrolledUserId = null;

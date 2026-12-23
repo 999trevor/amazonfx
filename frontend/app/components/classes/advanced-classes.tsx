@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { API_URL } from "../../lib/api";
 import { getAuthHeaders } from "../../lib/auth-utils";
 import { ClassResourcesViewer } from "./class-resources-viewer";
@@ -15,6 +15,8 @@ interface Class {
   instructor_id?: number;
   max_capacity?: number;
   enrolled_count?: number;
+  resource_count?: number;
+  livestream_count?: number;
   difficulty_level?: "beginner" | "intermediate" | "advanced" | "professional";
 }
 
@@ -121,12 +123,18 @@ function ClassCard({
           <span><Icon name="users" size={15} />{classItem.instructor_name || "Instructor to be announced"}</span>
           <span><Icon name="clock" size={15} />{formatClassDate(classItem.starts_at)} · {formatClassTime(classItem.starts_at)}</span>
         </div>
+        {(classItem.resource_count || classItem.livestream_count) ? (
+          <div className="academy-class-availability" aria-label="Class content">
+            {Boolean(classItem.resource_count) && <span>{classItem.resource_count} {classItem.resource_count === 1 ? "resource" : "resources"}</span>}
+            {Boolean(classItem.livestream_count) && <span>{classItem.livestream_count} {classItem.livestream_count === 1 ? "livestream" : "livestreams"}</span>}
+          </div>
+        ) : null}
         <div className="academy-class-card-actions">
           <button
             type="button"
             className="academy-class-primary"
             onClick={onPrimaryAction}
-            disabled={busy || (isLive && !isEnrolled) || classItem.status === "cancelled"}
+            disabled={busy || classItem.status === "cancelled"}
           >
             {primaryLabel}
             {isLive && isEnrolled && <Icon name="arrow" size={15} />}
@@ -173,9 +181,9 @@ export function AdvancedClasses() {
     });
   }, [myClasses, myClassesTab]);
 
-  const fetchClasses = async () => {
+  const fetchClasses = useCallback(async (showLoading = false) => {
     setError("");
-    setLoading(true);
+    if (showLoading) setLoading(true);
     try {
       const [classesResponse, enrollmentResponse] = await Promise.all([
         fetch(`${API_URL}/api/classes`, { credentials: "include", headers: getAuthHeaders() }),
@@ -191,13 +199,22 @@ export function AdvancedClasses() {
       console.error("Failed to fetch classes:", requestError);
       setError(requestError instanceof Error ? requestError.message : "Could not load classes.");
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    void fetchClasses();
-  }, []);
+    void fetchClasses(true);
+    const interval = window.setInterval(() => void fetchClasses(), 30_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void fetchClasses();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [fetchClasses]);
 
   const openClassDetails = (classItem: Class) => {
     setSelectedClass(classItem);
@@ -420,7 +437,7 @@ export function AdvancedClasses() {
               <span><Icon name="clock" size={16} />{selectedClass.duration_minutes} minutes</span>
             </div>
             <div className="academy-class-resources">
-              <ClassResourcesViewer classId={selectedClass.id} className={selectedClass.title} />
+              <ClassResourcesViewer key={selectedClass.id} classId={selectedClass.id} className={selectedClass.title} />
             </div>
             {selectedClass.status === "completed" && enrolledIds.has(selectedClass.id) && (
               <form className="class-rating-form" onSubmit={(event) => void submitRating(event)}>
