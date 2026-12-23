@@ -150,7 +150,7 @@ function DashboardContent({
   signOut: () => void;
   navigate: ReturnType<typeof useNavigate>;
 }) {
-  const [theme, setTheme] = useState<DashboardTheme>("light");
+  const [theme, setTheme] = useState<DashboardTheme>("dark");
   const [widgets, setWidgets] = useState<DashboardWidgets>(defaultDashboardWidgets);
   const [themeChanging, setThemeChanging] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
