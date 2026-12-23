@@ -15,8 +15,8 @@ export function ModulePage({ name, onSelect, children }: { name: string; onSelec
     );
   }
   
-  // For Courses page, just show the children (CourseCatalog) without extra wrapper
-  if (name === "Courses") {
+  // These pages provide their own complete layouts.
+  if (name === "Courses" || name === "Classes") {
     return <>{children}</>;
   }
   

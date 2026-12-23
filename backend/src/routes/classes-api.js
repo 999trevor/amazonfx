@@ -67,7 +67,7 @@ router.get("/:id", optionalUser, async (req, res, next) => {
        LEFT JOIN users u ON c.instructor_id = u.id
        LEFT JOIN class_enrollments ce ON c.id = ce.class_id
        WHERE c.id = ?
-       GROUP BY c.id`,
+       GROUP BY c.id, u.id, u.name`,
       [classId]
     );
 

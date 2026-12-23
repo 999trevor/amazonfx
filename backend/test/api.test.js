@@ -562,6 +562,7 @@ test("class meeting and recording links are limited to enrolled users", async ()
   pool.execute = async (query, params = []) => {
     const sql = String(query);
     if (sql.includes("FROM classes c")) {
+      assert.match(sql, /GROUP BY c\.id,\s*u\.id,\s*u\.name/);
       assert.doesNotMatch(sql, /c\.\*|meeting_url|zoom_link|instructor_email/);
       return [[{
         id: 1,
